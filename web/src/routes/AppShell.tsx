@@ -7,6 +7,7 @@ import { Wordmark } from "../components/Wordmark";
 import { IconExit, IconHome, IconRoute, IconTruck, IconUsers } from "../components/icons";
 import { AssistantPanel } from "../components/ai-assistant/AssistantPanel";
 import { AssistantLauncher } from "../components/ai-assistant/AssistantLauncher";
+import { aiAssistantEnabled } from "../lib/aiApi";
 
 /**
  * The authenticated frame every supervisor screen renders inside.
@@ -109,16 +110,14 @@ export function AppShell() {
         <main id="main" key={location.pathname} className="min-w-0 flex-1 px-4 py-6 md:px-8">
           <Outlet />
         </main>
-       </div>
+      </div>
 
-      <AssistantLauncher
-        onClick={() => setAssistantOpen(true)}
-      />
-
-      <AssistantPanel
-        open={assistantOpen}
-        onClose={() => setAssistantOpen(false)}
-      />
+      {aiAssistantEnabled && (
+        <>
+          <AssistantLauncher onClick={() => setAssistantOpen(true)} />
+          <AssistantPanel open={assistantOpen} onClose={() => setAssistantOpen(false)} />
+        </>
+      )}
     </div>
   );
 }
