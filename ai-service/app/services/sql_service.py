@@ -83,4 +83,3 @@ def test_sql_connection() -> dict:
             "columns": list(result.keys()),
             "accessible": True,
         }
-cd ~/Documents/HumbleDrive/ai-service && .venv/bin/python -c "from app.services.sql_service import test_sql_connection; result = test_sql_connection(); print('SQL CONNECTION SUCCESS'); print('View:', result['view']); print('Accessible:', result['accessible']); print('Columns:', result['columns'])"
