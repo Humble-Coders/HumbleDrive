@@ -1,0 +1,7 @@
+fastapi
+uvicorn[standard]
+pydantic-settings
+PyJWT[crypto]
+httpx
+langgraph
+langchain-anthropic

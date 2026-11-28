@@ -29,3 +29,14 @@ supabase/.branches/
 .idea/
 .vscode/
 .DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Nested environment files
+**/.env
+**/.env.*
+!**/.env.example

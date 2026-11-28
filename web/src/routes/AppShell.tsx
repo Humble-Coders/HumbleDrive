@@ -5,6 +5,8 @@ import { strings } from "../strings";
 import { Button } from "../components/ui";
 import { Wordmark } from "../components/Wordmark";
 import { IconExit, IconHome, IconRoute, IconTruck, IconUsers } from "../components/icons";
+import { AssistantPanel } from "../components/ai-assistant/AssistantPanel";
+import { AssistantLauncher } from "../components/ai-assistant/AssistantLauncher";
 
 /**
  * The authenticated frame every supervisor screen renders inside.
@@ -32,6 +34,7 @@ function navClass({ isActive }: { isActive: boolean }): string {
 export function AppShell() {
   const { status, signOut } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const location = useLocation();
 
   const supervisorName = status.state === "signed-in" ? status.supervisor.name : "";
@@ -106,7 +109,16 @@ export function AppShell() {
         <main id="main" key={location.pathname} className="min-w-0 flex-1 px-4 py-6 md:px-8">
           <Outlet />
         </main>
-      </div>
+       </div>
+
+      <AssistantLauncher
+        onClick={() => setAssistantOpen(true)}
+      />
+
+      <AssistantPanel
+        open={assistantOpen}
+        onClose={() => setAssistantOpen(false)}
+      />
     </div>
   );
 }
