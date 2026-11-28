@@ -4,7 +4,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { strings } from "../strings";
 import { Button } from "../components/ui";
 import { Wordmark } from "../components/Wordmark";
-import { IconExit, IconHome, IconRoute, IconTruck, IconUsers } from "../components/icons";
+import { IconExit, IconHome, IconPin, IconRoute, IconTruck, IconUsers } from "../components/icons";
 import { AssistantPanel } from "../components/ai-assistant/AssistantPanel";
 import { AssistantLauncher } from "../components/ai-assistant/AssistantLauncher";
 
@@ -21,6 +21,7 @@ const NAV = [
   { to: "/drivers", label: strings.nav.drivers, icon: IconUsers, end: false },
   { to: "/plan", label: strings.nav.plan, icon: IconRoute, end: false },
   { to: "/trips", label: strings.nav.trips, icon: IconTruck, end: false },
+  { to: "/tracker", label: strings.nav.tracker, icon: IconPin, end: false },
 ] as const;
 
 function navClass({ isActive }: { isActive: boolean }): string {

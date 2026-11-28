@@ -160,6 +160,39 @@ create table track_points (
 
 create index track_points_trip_recorded on track_points (trip_id, recorded_at);
 
+-- ---------------------------------------------------------------- devices
+-- Hardware GPS trackers (20261128120000_devices.sql, PRD D-41 to D-44).
+-- Bearer token hashed at rest; revoked, never deleted.
+
+create table devices (
+  id           uuid primary key default gen_random_uuid(),
+  label        text not null check (length(btrim(label)) > 0),
+  hardware_id  text unique check (hardware_id is null or hardware_id = lower(btrim(hardware_id))),
+  token_hash   text not null unique check (token_hash ~ '^[0-9a-f]{64}$'),
+  revoked_at   timestamptz,
+  last_seen_at timestamptz,
+  created_at   timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------- device_points
+-- A tracker's fixes, kept whether or not a trip is running. One row per
+-- (device, recorded_at): retried batches de-duplicate in the database.
+
+create table device_points (
+  id          bigint generated always as identity primary key,
+  device_id   uuid not null references devices (id) on delete cascade,
+  lat         double precision not null check (lat between -90 and 90),
+  lng         double precision not null check (lng between -180 and 180),
+  speed_mps   real check (speed_mps is null or speed_mps >= 0),
+  heading_deg real check (heading_deg is null or (heading_deg >= 0 and heading_deg <= 360)),
+  accuracy_m  real check (accuracy_m is null or accuracy_m >= 0),
+  hdop        real check (hdop is null or hdop >= 0),
+  satellites  smallint check (satellites is null or satellites >= 0),
+  recorded_at timestamptz not null,
+  received_at timestamptz not null default now(),
+  unique (device_id, recorded_at)
+);
+
 -- -------------------------------------------------------------------- RLS
 -- On everywhere, with zero policies. This is a deliberate lockout, not an
 -- oversight: nothing reaches these tables except an Edge Function holding
@@ -173,10 +206,13 @@ alter table trips            enable row level security;
 alter table driver_sessions  enable row level security;
 alter table trip_stop_events enable row level security;
 alter table track_points     enable row level security;
+alter table devices          enable row level security;
+alter table device_points    enable row level security;
 
 -- Supabase grants table privileges to anon/authenticated by default. RLS
 -- with no policies already denies everything, but revoking as well means a
 -- future accidental policy cannot silently open a door.
 revoke all on admins, drivers, routes, route_stops, trips,
-              driver_sessions, trip_stop_events, track_points
+              driver_sessions, trip_stop_events, track_points,
+              devices, device_points
   from anon, authenticated;

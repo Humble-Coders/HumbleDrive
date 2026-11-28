@@ -28,3 +28,13 @@ export function dateTime(iso: string | null): string {
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
+
+/** "just now" / "12 s ago" / "4 min ago" / "3 hr ago" — for live timestamps. */
+export function ago(seconds: number, justNow: string, suffix: string): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 5) return justNow;
+  if (s < 60) return `${s} s ${suffix}`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${suffix}`;
+  if (s < 86400) return `${Math.floor(s / 3600)} hr ${suffix}`;
+  return `${Math.floor(s / 86400)} d ${suffix}`;
+}

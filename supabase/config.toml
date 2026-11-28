@@ -14,3 +14,15 @@
 # This does not weaken anything: requireAdmin verifies the JWT and then checks
 # for an active `admins` row, which is strictly more than the platform gate did.
 verify_jwt = false
+
+[functions.device-track]
+# Off for the same reason as admin-me, plus one of its own: a hardware tracker
+# sends its own opaque bearer token, not a Supabase JWT, and the platform gate
+# would reject it as "Invalid JWT" before requireDevice ever ran. requireDevice
+# checks the token's hash against `devices` before the body is read.
+verify_jwt = false
+
+[functions.devices-live]
+# Supervisor endpoint, polled by the Live tracker page. Off so CORS preflight
+# and the error contract work, exactly as for admin-me; requireAdmin gates it.
+verify_jwt = false

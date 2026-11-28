@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { strings } from "../strings";
 import { Card } from "./ui";
+import { MAPS_KEY as KEY, DARK_STYLE, loadMaps } from "../lib/maps";
 
 /**
  * The route map.
@@ -21,64 +22,6 @@ export interface MapMarker {
   lng: number;
   label: string;
   kind: "origin" | "destination" | "stop";
-}
-
-const KEY = import.meta.env.VITE_GOOGLE_MAPS_BROWSER_KEY as string | undefined;
-
-/** Dark style, so the map doesn't glare against #07090f. */
-const DARK_STYLE = [
-  // Dark enough not to glare beside the app, light enough to still read as a
-  // map: roads and place labels stay visible, because a route drawn over a
-  // featureless void tells a supervisor nothing about where it goes.
-  { elementType: "geometry", stylers: [{ color: "#131826" }] },
-  { elementType: "labels.text.fill", stylers: [{ color: "#94a0b8" }] },
-  { elementType: "labels.text.stroke", stylers: [{ color: "#07090f" }] },
-  { featureType: "administrative", elementType: "geometry.stroke", stylers: [{ color: "#2a3448" }] },
-  { featureType: "landscape", elementType: "geometry", stylers: [{ color: "#0f131c" }] },
-  { featureType: "road", elementType: "geometry", stylers: [{ color: "#242c3d" }] },
-  { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#33405a" }] },
-  { featureType: "road.highway", elementType: "labels.text.fill", stylers: [{ color: "#aab6cc" }] },
-  { featureType: "road.local", elementType: "labels", stylers: [{ visibility: "off" }] },
-  { featureType: "water", elementType: "geometry", stylers: [{ color: "#0a1320" }] },
-  { featureType: "poi", stylers: [{ visibility: "off" }] },
-  { featureType: "transit", stylers: [{ visibility: "off" }] },
-];
-
-let loader: Promise<void> | null = null;
-
-/**
- * Load the Maps JS API once.
- *
- * `loading=async` is what Google asks for, but it changes the contract:
- * script.onload fires before `google.maps` is populated, so waiting on onload
- * gives you a script that has loaded and an API that is not there yet. The
- * documented answer is a callback parameter, which is what this uses.
- *
- * The cached promise is cleared on failure — otherwise one transient network
- * error would poison every later mount for the life of the page, and the map
- * would claim to be unconfigured when it was merely unlucky.
- */
-function loadMaps(): Promise<void> {
-  if (!KEY) return Promise.reject(new Error("no key"));
-  if (loader) return loader;
-
-  loader = new Promise<void>((resolve, reject) => {
-    const callbackName = "__humbleDriveMapsReady";
-    // deno-lint-ignore no-explicit-any
-    (window as any)[callbackName] = () => resolve();
-
-    const script = document.createElement("script");
-    script.src =
-      `https://maps.googleapis.com/maps/api/js?key=${KEY}&libraries=geometry&loading=async&callback=${callbackName}`;
-    script.async = true;
-    script.onerror = () => reject(new Error("maps failed to load"));
-    document.head.appendChild(script);
-  }).catch((err) => {
-    loader = null;
-    throw err;
-  });
-
-  return loader;
 }
 
 export function RouteMap({

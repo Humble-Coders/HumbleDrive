@@ -217,6 +217,18 @@ Everything is an Edge Function. There are no public RPCs and no direct table acc
 | `driver-stop-event` | Record arrival at, or departure from, a break stop |
 | `driver-complete` | Upload the delivery photo and close the run |
 
+**Supervisor endpoint for hardware trackers** — same JWT + `admins` gate as above (D-44):
+
+| Endpoint | Purpose |
+|---|---|
+| `devices-live` | Every registered tracker with its last check-in, latest fix and a ~10-minute trail. Polled by the Live tracker page |
+
+**Device endpoint** — a hardware tracker's own bearer token, hashed at rest (D-42):
+
+| Endpoint | Purpose |
+|---|---|
+| `device-track` | Accept a batch of GPS fixes from a tracker. Retries are de-duplicated on (device, `recorded_at`); invalid fixes are skipped and counted, not fatal (D-43) |
+
 ### 4.7 Error contract
 
 Fixed and closed. Every code below must be handled by both clients with friendly, plain-English copy. Adding a code requires updating this document.
@@ -367,6 +379,10 @@ Every locked choice, with the reasoning that produced it. This log is binding: c
 | D-38 | `humblecoders.in` is **verified in Resend** and `FROM_EMAIL` is a real address on it before launch | Test mode delivers to one address only, so no real driver could ever be onboarded. DNS propagation takes hours, so this starts well before T15 |
 | D-39 | Supabase keys use the **current publishable / secret naming**, not the legacy `anon` / `service_role` JWTs | It is what the dashboard shows. Docs that disagree with the console are how the wrong key ends up pasted into a client |
 | D-40 | The Supabase project lives in **ap-south-1 (Mumbai)** | Drivers, addresses and supervisors are all in India, and region cannot be changed after creation. Caught while the database was still empty, so the correction was free |
+| D-41 | A hardware GPS tracker is its own entity, **`devices`**, and its fixes go to **`device_points`**, kept whether or not a trip is running | A tracker is a box in a truck, not a driver, so it cannot borrow a driver session. Start-trip (T10) is not built and `track_points.trip_id` is NOT NULL, so trip-only storage could show nothing. Copying a device's fixes into an active trip's `track_points` is a follow-up that needs OD-5 (vehicles). Retention follows D-34 |
+| D-42 | A tracker authenticates with a **per-device random bearer token in `Authorization`**, SHA-256 hashed at rest, revoked by `revoked_at`, never deleted. Every auth failure is `unauthorized` | Same discipline as driver session tokens. The device carries no Supabase key at all. `device-track` runs with the platform JWT gate off because the gate would reject a non-JWT token before our check runs; `requireDevice` runs before the body is read, as rule 7 requires |
+| D-43 | `device-track` contract: `{ fixes: [...] }` of up to 200 → `200 { accepted, rejected }`. An empty batch is valid (auth check / heartbeat). A malformed body or oversized batch is `400 bad_request`; a single invalid fix is skipped and counted | The device keeps fixes in flash until it sees a 200 and drops a batch on 400, so one bad fix must not cost the rest. Duplicates count as accepted because they are safely stored. No new error code was needed |
+| D-44 | The supervisor's **Live tracker** page polls `devices-live` every 5 s instead of using Realtime | The device tables have RLS on with zero policies, so a Realtime change feed cannot reach the browser, and opening a policy needs a ticket (rule 2). A handful of small reads every 5 s costs nothing |
 | D-16 | Route alternatives are fetched **before** stops are added; adding stops refines the one chosen route | Forced by the Routes API: alternatives and intermediate waypoints are mutually exclusive. The UI is built around this rather than fighting it |
 | D-17 | Booking codes are 6 characters from `A-Z2-9` minus `O` and `I`, SHA-256 hashed, single-use; a resend kills the previous code | Removes zero/one lookalikes for a driver reading an email in a cab. Same discipline as the booking project |
 | D-18 | Turn-by-turn navigation is delegated to Google Maps via intent | Building a navigation engine is a year of work and teaches nothing this project needs |

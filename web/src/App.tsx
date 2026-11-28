@@ -7,6 +7,7 @@ import { Drivers } from "./routes/Drivers";
 import { Plan } from "./routes/Plan";
 import { Trips } from "./routes/Trips";
 import { TripDetail } from "./routes/TripDetail";
+import { LiveTracker } from "./routes/LiveTracker";
 import { NotFound } from "./routes/NotFound";
 import { LoadingState } from "./components/ui";
 import { strings } from "./strings";
@@ -71,6 +72,7 @@ export function App() {
             <Route path="/plan" element={<Plan />} />
             <Route path="/trips" element={<Trips />} />
             <Route path="/trips/:id" element={<TripDetail />} />
+            <Route path="/tracker" element={<LiveTracker />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>

@@ -20,6 +20,7 @@ export const strings = {
     drivers: "Drivers",
     plan: "Plan a run",
     trips: "Trips",
+    tracker: "Live tracker",
     signOut: "Sign out",
     menu: "Menu",
     menuOpenLabel: "Open navigation",
@@ -282,6 +283,39 @@ export const strings = {
     notFound: "That run doesn't exist",
     notFoundBody: "It may have been removed, or the link may be wrong.",
     backToTrips: "Back to Trips",
+  },
+
+  tracker: {
+    // Hardware GPS trackers (PRD D-44). A demo audience reads this screen, so
+    // every state says what is happening in words, not just a coloured dot.
+    title: "Live tracker",
+    description: "Where each GPS tracker is right now. Updates every few seconds.",
+    emptyTitle: "No trackers yet",
+    emptyBody: "Once a GPS tracker is registered, it shows up here.",
+    statusLive: "Live",
+    statusWaiting: "Connected, waiting for GPS",
+    statusCatchingUp: "Sending saved positions",
+    statusOffline: "Offline",
+    statusNever: "Never connected",
+    statusRevoked: "Switched off",
+    lastFix: "Last position",
+    lastSeen: "Last check-in",
+    speed: "Speed",
+    satellites: "Satellites",
+    hdop: "Accuracy (HDOP)",
+    coordinates: "Coordinates",
+    hardwareId: "Device ID",
+    openInMaps: "Open in Google Maps",
+    noFixTitle: "No position yet",
+    noFixBody:
+      "The tracker is online but hasn't got a GPS fix. It needs a clear view of the sky, and the first fix can take a few minutes.",
+    neverBody: "This tracker hasn't connected yet. Check it is powered on and has Wi-Fi.",
+    refreshFailed: "Couldn't refresh just now. Retrying automatically.",
+    mapLabel: "Map showing the tracker's latest position and recent trail",
+    justNow: "just now",
+    agoSuffix: "ago",
+    kmh: "km/h",
+    trailNote: "The line shows about the last ten minutes.",
   },
 
   placeholder: {
