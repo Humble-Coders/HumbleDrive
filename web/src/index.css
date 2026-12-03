@@ -93,8 +93,52 @@ body::before {
   to { stroke-dashoffset: -48; }
 }
 
+/* The live tracker's marker: a gold dot with a ring that pulses outward while
+ * the fix is fresh. Drawn as DOM (a Maps OverlayView) so CSS can animate it;
+ * stale fixes stop pulsing and turn grey, so "old" is visible at a glance. */
+.live-marker {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.live-marker__dot {
+  position: absolute;
+  left: -10px;
+  top: -10px;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: var(--color-gold);
+  border: 3px solid var(--color-bg);
+  box-shadow: 0 0 0 2px var(--color-gold), 0 6px 18px rgb(0 0 0 / 0.55);
+}
+
+.live-marker__pulse {
+  position: absolute;
+  left: -28px;
+  top: -28px;
+  width: 56px;
+  height: 56px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--color-gold) 40%, transparent);
+  animation: live-pulse 1.8s ease-out infinite;
+}
+
+.live-marker.is-stale .live-marker__pulse { display: none; }
+.live-marker.is-stale .live-marker__dot {
+  background: var(--color-muted-text);
+  box-shadow: 0 0 0 2px var(--color-muted-text), 0 6px 18px rgb(0 0 0 / 0.55);
+}
+
+@keyframes live-pulse {
+  0% { transform: scale(0.35); opacity: 0.9; }
+  100% { transform: scale(1.5); opacity: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .route-dashes { animation: none; }
+  .live-marker__pulse { display: none; }
 
   *,
   *::before,

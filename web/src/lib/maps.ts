@@ -73,3 +73,42 @@ export const MAP_COLORS = {
   marker: "#f5c451",
   markerStroke: "#07090f",
 } as const;
+
+/**
+ * Style for the Live tracker, where the supervisor zooms right in to see which
+ * building or gate the tracker is at. DARK_STYLE is tuned for a whole route at
+ * city zoom and is too low-contrast up close: side streets vanish and building
+ * names are hidden. This keeps the dark look but lifts roads, buildings and
+ * labels a few steps, and shows the place names that locate a point on a
+ * campus or street. Every shade is a step on the theme's own blue-grey ramp.
+ */
+export const LIVE_STYLE = [
+  { elementType: "geometry", stylers: [{ color: "#1a2131" }] },
+  { elementType: "labels.text.fill", stylers: [{ color: "#c3ccdc" }] },
+  { elementType: "labels.text.stroke", stylers: [{ color: "#0f131c" }, { weight: 3 }] },
+  { featureType: "administrative", elementType: "geometry.stroke", stylers: [{ color: "#3a4762" }] },
+  { featureType: "landscape.natural", elementType: "geometry", stylers: [{ color: "#171e2c" }] },
+  { featureType: "landscape.man_made", elementType: "geometry.fill", stylers: [{ color: "#232c40" }] },
+  { featureType: "landscape.man_made", elementType: "geometry.stroke", stylers: [{ color: "#34405a" }] },
+  { featureType: "poi", elementType: "geometry", stylers: [{ color: "#1e2738" }] },
+  { featureType: "poi", elementType: "labels.icon", stylers: [{ visibility: "off" }] },
+  { featureType: "poi", elementType: "labels.text.fill", stylers: [{ color: "#a9b4c8" }] },
+  { featureType: "poi.business", stylers: [{ visibility: "off" }] },
+  { featureType: "road", elementType: "geometry.fill", stylers: [{ color: "#3a4762" }] },
+  { featureType: "road", elementType: "geometry.stroke", stylers: [{ color: "#141a27" }] },
+  { featureType: "road.arterial", elementType: "geometry.fill", stylers: [{ color: "#4a5a7c" }] },
+  { featureType: "road.highway", elementType: "geometry.fill", stylers: [{ color: "#5b7cc4" }] },
+  { featureType: "road.highway", elementType: "geometry.stroke", stylers: [{ color: "#24314f" }] },
+  { featureType: "road", elementType: "labels.text.fill", stylers: [{ color: "#dfe5f0" }] },
+  { featureType: "transit", stylers: [{ visibility: "off" }] },
+  { featureType: "water", elementType: "geometry", stylers: [{ color: "#0d2036" }] },
+  { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#5b7cc4" }] },
+];
+
+/** Live tracker overlay colours: the accuracy circle is the gold marker
+ *  colour at low opacity, so it reads as "somewhere in here". */
+export const LIVE_COLORS = {
+  accuracy: "#f5c451",
+  /** Shown while tiles load; matches LIVE_STYLE's base geometry. */
+  background: "#1a2131",
+} as const;

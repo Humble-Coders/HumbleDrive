@@ -24,6 +24,8 @@ interface LivePoint {
   heading_deg: number | null;
   hdop: number | null;
   satellites: number | null;
+  /** The device sends null today (the NEO-6M has no metre estimate). */
+  accuracy_m?: number | null;
   recorded_at: string;
   received_at: string;
 }
@@ -92,12 +94,14 @@ const STATUS_TONE: Record<Status, string> = {
 function StatusBadge({ status }: { status: Status }) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs ${STATUS_TONE[status]}`}
+      className={`inline-flex shrink-0 items-center gap-2 rounded-full border bg-bg/60 px-3.5 py-1.5 text-sm font-medium ${STATUS_TONE[status]}`}
     >
-      <span
-        aria-hidden="true"
-        className={`h-1.5 w-1.5 rounded-full bg-current ${status === "live" ? "animate-pulse" : ""}`}
-      />
+      <span aria-hidden="true" className="relative flex h-2.5 w-2.5">
+        {status === "live" && (
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-current opacity-60" />
+        )}
+        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-current" />
+      </span>
       {STATUS_LABEL[status]}
     </span>
   );
@@ -108,18 +112,86 @@ function since(iso: string | null, nowMs: number): string {
   return ago(secondsSince(iso, nowMs), strings.tracker.justNow, strings.tracker.agoSuffix);
 }
 
-function Detail({ label, children }: { label: string; children: React.ReactNode }) {
+type Signal = "strong" | "fair" | "weak";
+
+/** A plain-English read of fix quality from satellite count and HDOP. HDOP
+ *  under 2 with six or more satellites is a good outdoor fix; indoors it is
+ *  often 5+ with the minimum four satellites. */
+function signalOf(p: LivePoint): Signal | null {
+  if (p.satellites == null && p.hdop == null) return null;
+  const sats = p.satellites ?? 0;
+  const hdop = p.hdop ?? 99;
+  if (sats >= 6 && hdop <= 2) return "strong";
+  if (sats >= 4 && hdop <= 5) return "fair";
+  return "weak";
+}
+
+const SIGNAL_LABEL: Record<Signal, string> = {
+  strong: strings.tracker.signalStrong,
+  fair: strings.tracker.signalFair,
+  weak: strings.tracker.signalWeak,
+};
+const SIGNAL_TONE: Record<Signal, string> = {
+  strong: "bg-positive text-positive",
+  fair: "bg-gold text-gold",
+  weak: "bg-muted-text text-muted-text",
+};
+const SIGNAL_BARS: Record<Signal, number> = { strong: 4, fair: 3, weak: 1 };
+
+/** Rough error radius from HDOP: HDOP × ~5 m of typical GPS range error,
+ *  clamped so a bad indoor fix doesn't paint half the city. */
+function accuracyMetres(p: LivePoint): number | null {
+  if (p.accuracy_m != null) return p.accuracy_m;
+  if (p.hdop == null) return null;
+  return Math.round(Math.min(300, Math.max(3, p.hdop * 5)));
+}
+
+function SignalBars({ signal }: { signal: Signal }) {
+  const lit = SIGNAL_BARS[signal];
   return (
-    <div className="flex flex-col gap-0.5 border-b border-hairline py-2.5 last:border-b-0">
-      <dt className="text-xs text-muted-text">{label}</dt>
-      <dd className="text-sm tabular-nums text-text">{children}</dd>
+    <span aria-hidden="true" className="flex h-4 items-end gap-0.5">
+      {[1, 2, 3, 4].map((i) => (
+        <span
+          key={i}
+          style={{ height: `${25 * i}%` }}
+          className={`w-1.5 rounded-sm ${i <= lit ? SIGNAL_TONE[signal].split(" ")[0] : "bg-muted"}`}
+        />
+      ))}
+    </span>
+  );
+}
+
+function Tile({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-xl border border-hairline bg-secondary/60 px-3.5 py-3">
+      <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-text">{label}</dt>
+      <dd className="text-lg font-semibold tabular-nums text-text">{children}</dd>
     </div>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+      className="rounded-lg border border-edge px-2.5 py-1 text-xs font-medium text-muted-text transition-colors hover:border-brand-2 hover:text-text"
+    >
+      {copied ? strings.tracker.copied : strings.tracker.copy}
+    </button>
   );
 }
 
 function TrackerCard({ device, nowMs }: { device: DeviceLive; nowMs: number }) {
   const status = statusOf(device, nowMs);
   const latest = device.latest;
+  const isLive = status === "live";
 
   // Stable references, so the map only moves when a poll brings new data and
   // not on every one-second clock tick.
@@ -127,81 +199,130 @@ function TrackerCard({ device, nowMs }: { device: DeviceLive; nowMs: number }) {
     () => (latest ? { lat: latest.lat, lng: latest.lng } : null),
     [latest],
   );
-  const trail = useMemo<LatLng[]>(
-    () => device.trail.map((p) => ({ lat: p.lat, lng: p.lng })),
-    [device.trail],
-  );
+  const accuracy = latest ? accuracyMetres(latest) : null;
+  const signal = latest ? signalOf(latest) : null;
+  const coords = latest ? `${latest.lat.toFixed(6)}, ${latest.lng.toFixed(6)}` : "";
 
   return (
-    <Card className="flex flex-col gap-4">
+    <Card className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="truncate text-base font-semibold">{device.label}</h2>
-          {device.hardware_id && (
-            <p className="text-xs text-muted-text">
-              {strings.tracker.hardwareId}: <span className="font-mono">{device.hardware_id}</span>
-            </p>
-          )}
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            aria-hidden="true"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-gold/30 bg-gold/10"
+          >
+            <span className="h-3 w-3 rounded-full bg-gold" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="truncate text-lg font-semibold">{device.label}</h2>
+            {device.hardware_id && (
+              <p className="text-xs text-muted-text">
+                {strings.tracker.hardwareId} <span className="font-mono">{device.hardware_id}</span>
+              </p>
+            )}
+          </div>
         </div>
         <StatusBadge status={status} />
       </div>
 
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
         {position ? (
-          <div className="flex flex-col gap-2">
-            <LiveMap position={position} trail={trail} className="h-80 md:h-[28rem]" />
-            <p className="text-xs text-muted-text">{strings.tracker.trailNote}</p>
-          </div>
+          <LiveMap
+            position={position}
+            accuracyM={accuracy}
+            live={isLive}
+            className="h-[26rem] md:h-[34rem] lg:h-[calc(100vh-16rem)] lg:min-h-[32rem]"
+          />
         ) : (
-          <Card elevated className="flex min-h-64 flex-col items-center justify-center gap-2 text-center">
-            <p className="text-sm font-medium">{strings.tracker.noFixTitle}</p>
+          <div className="flex min-h-[26rem] flex-col items-center justify-center gap-3 rounded-[var(--radius-token)] border border-edge bg-elevated p-6 text-center">
+            <span aria-hidden="true" className="relative flex h-4 w-4">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-gold opacity-50" />
+              <span className="relative inline-flex h-4 w-4 rounded-full bg-gold" />
+            </span>
+            <p className="text-base font-medium">{strings.tracker.noFixTitle}</p>
             <p className="max-w-sm text-sm text-muted-text">
               {device.last_seen_at ? strings.tracker.noFixBody : strings.tracker.neverBody}
             </p>
-          </Card>
+          </div>
         )}
 
-        <dl className="flex flex-col">
-          <Detail label={strings.tracker.lastFix}>
-            {latest ? (
-              <>
-                {since(latest.recorded_at, nowMs)}
-                <span className="block text-xs text-muted-text">{dateTime(latest.recorded_at)}</span>
-              </>
-            ) : (
-              "—"
+        <div className="flex flex-col gap-4">
+          {/* When */}
+          <div className="rounded-xl border border-hairline bg-elevated px-4 py-4">
+            <p className="text-[11px] font-medium uppercase tracking-wide text-muted-text">{strings.tracker.updated}</p>
+            <p className={`mt-1 text-3xl font-semibold tabular-nums ${isLive ? "text-text" : "text-muted-text"}`}>
+              {latest ? since(latest.recorded_at, nowMs) : "—"}
+            </p>
+            {latest && <p className="mt-1 text-xs text-muted-text">{dateTime(latest.recorded_at)}</p>}
+            {latest && !isLive && <p className="mt-2 text-xs leading-relaxed text-gold">{strings.tracker.staleNote}</p>}
+          </div>
+
+          {/* Where */}
+          <div className="rounded-xl border border-hairline bg-elevated px-4 py-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-medium uppercase tracking-wide text-muted-text">
+                {strings.tracker.coordinates}
+              </p>
+              {latest && <CopyButton text={coords} />}
+            </div>
+            <p className="mt-2 break-all font-mono text-base text-text">{latest ? coords : "—"}</p>
+            {latest && (
+              <a
+                className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-brand-2 underline-offset-2 hover:underline"
+                href={`https://www.google.com/maps/search/?api=1&query=${latest.lat},${latest.lng}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {strings.tracker.openInMaps} <span aria-hidden="true">↗</span>
+              </a>
             )}
-          </Detail>
-          <Detail label={strings.tracker.coordinates}>
-            {latest ? (
-              <>
-                <span className="font-mono">
-                  {latest.lat.toFixed(5)}, {latest.lng.toFixed(5)}
+          </div>
+
+          {/* How good */}
+          <dl className="grid grid-cols-2 gap-3">
+            <Tile label={strings.tracker.signal}>
+              {signal ? (
+                <span className={`flex items-center gap-2 ${SIGNAL_TONE[signal].split(" ")[1]}`}>
+                  <SignalBars signal={signal} />
+                  <span className="text-base">{SIGNAL_LABEL[signal]}</span>
                 </span>
-                <a
-                  className="mt-1 block text-xs text-brand-2 underline-offset-2 hover:underline"
-                  href={`https://www.google.com/maps/search/?api=1&query=${latest.lat},${latest.lng}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {strings.tracker.openInMaps}
-                </a>
-              </>
-            ) : (
-              "—"
-            )}
-          </Detail>
-          <Detail label={strings.tracker.speed}>
-            {latest?.speed_mps != null
-              ? `${Math.round(latest.speed_mps * 3.6)} ${strings.tracker.kmh}`
-              : "—"}
-          </Detail>
-          <Detail label={strings.tracker.satellites}>{latest?.satellites ?? "—"}</Detail>
-          <Detail label={strings.tracker.hdop}>
-            {latest?.hdop != null ? latest.hdop.toFixed(1) : "—"}
-          </Detail>
-          <Detail label={strings.tracker.lastSeen}>{since(device.last_seen_at, nowMs)}</Detail>
-        </dl>
+              ) : (
+                "—"
+              )}
+            </Tile>
+            <Tile label={strings.tracker.satellites}>{latest?.satellites ?? "—"}</Tile>
+            <Tile label={strings.tracker.accuracy}>
+              {accuracy != null ? (
+                <span className="text-base">{strings.tracker.accuracyApprox.replace("{m}", String(accuracy))}</span>
+              ) : (
+                "—"
+              )}
+            </Tile>
+            <Tile label={strings.tracker.speed}>
+              {latest?.speed_mps != null ? (
+                <>
+                  {Math.round(latest.speed_mps * 3.6)}
+                  <span className="ml-1 text-xs font-normal text-muted-text">{strings.tracker.kmh}</span>
+                </>
+              ) : (
+                "—"
+              )}
+            </Tile>
+          </dl>
+
+          <div className="flex flex-col gap-1 px-1 text-xs text-muted-text">
+            <p>
+              {strings.tracker.lastSeen}: <span className="tabular-nums text-text">{since(device.last_seen_at, nowMs)}</span>
+              {latest?.hdop != null && (
+                <>
+                  {" · "}
+                  {strings.tracker.hdopShort} <span className="tabular-nums text-text">{latest.hdop.toFixed(1)}</span>
+                </>
+              )}
+            </p>
+            {accuracy != null && <p>{strings.tracker.accuracyNote}</p>}
+          </div>
+        </div>
       </div>
     </Card>
   );
