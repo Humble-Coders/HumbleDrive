@@ -1,0 +1,12 @@
+# Per-device secrets live only on the board — never commit them.
+device_token.txt
+ap_password.txt
+wifi.json
+wifi_secrets.py
+dev_endpoint.txt
+
+# Build output and local test state
+build/
+*.mpy
+gps_debug.txt
+tools/mock_mode.txt
