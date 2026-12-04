@@ -140,8 +140,9 @@ class WifiManager:
             self.state = "no saved Wi-Fi networks"
             return False
         found = self._scan()
-        cands = sorted((n for n in nets if n.get("ssid") in found),
-                       key=lambda n: -found[n["ssid"]])
+        # Saved order is priority order (first = preferred); signal strength
+        # only matters if the preferred network fails to connect.
+        cands = [n for n in nets if n.get("ssid") in found]
         if not cands:
             self.state = "no saved network in range"
             return False
@@ -168,12 +169,35 @@ class WifiManager:
             self.sta.disconnect()
         return False
 
+    def _preferred_in_range(self):
+        """A saved network ranked above the current one that is in range now."""
+        nets = load()
+        names = [n.get("ssid") for n in nets]
+        if self.ssid not in names or names.index(self.ssid) == 0:
+            return None
+        found = self._scan()
+        for n in names[: names.index(self.ssid)]:
+            if n in found:
+                return n
+        return None
+
     async def run(self):
+        last_upgrade_check = time.ticks_ms()
         while True:
             if not self.sta.isconnected():
                 self.ssid = None
                 user_busy = self.ap.active() and time.ticks_diff(time.ticks_ms(), self.portal_seen) < 45000
                 if not user_busy:
+                    await self._try_connect()
+            elif time.ticks_diff(time.ticks_ms(), last_upgrade_check) > 120000:
+                # On a lower-priority network: every 2 min, switch if a
+                # preferred one (e.g. the phone hotspot) has come into range.
+                last_upgrade_check = time.ticks_ms()
+                better = self._preferred_in_range()
+                if better:
+                    print("wifi: preferred network", better, "in range, switching")
+                    self.sta.disconnect()
+                    await asyncio.sleep_ms(500)
                     await self._try_connect()
             if self.sta.isconnected():
                 if self.ap.active() and time.ticks_diff(time.ticks_ms(), self.portal_until) > 0:

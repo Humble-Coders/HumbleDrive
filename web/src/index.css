@@ -131,6 +131,15 @@ body::before {
   box-shadow: 0 0 0 2px var(--color-muted-text), 0 6px 18px rgb(0 0 0 / 0.55);
 }
 
+/* Alert pop-up: a short shake so a new warning catches the eye. */
+@keyframes alert-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
+}
+
 @keyframes live-pulse {
   0% { transform: scale(0.35); opacity: 0.9; }
   100% { transform: scale(1.5); opacity: 0; }

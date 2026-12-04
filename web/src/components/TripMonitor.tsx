@@ -4,6 +4,7 @@ import { strings } from "../strings";
 import { ago, dateTime } from "../lib/format";
 import { Badge, Button, Card } from "./ui";
 import { TripMonitorMap, type MonitorMarker } from "./TripMonitorMap";
+import { AlertPopups, unlockAudio, useAlertPopups } from "./AlertPopups";
 import {
   buildRoute,
   decodePolyline,
@@ -68,13 +69,21 @@ export interface MonitorStop {
 const POLL_MS = 5000;
 const SIM_TICK_MS = 250;
 const LIVE_WITHIN_S = 45;
+/** Fixes recorded this long before "Start" still count: the tracker uploads
+ *  every few seconds, and it absorbs a little residual clock difference. */
+const START_GRACE_MS = 15_000;
 
 const storageKey = (tripId: string) => `hd.monitor.${tripId}`;
 
 function load(tripId: string): Saved | null {
   try {
     const raw = localStorage.getItem(storageKey(tripId));
-    return raw ? (JSON.parse(raw) as Saved) : null;
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as Saved;
+    if (!saved || typeof saved.startedAt !== "number" || !Array.isArray(saved.fixes)) return null;
+    // Replay needs recorded_at order.
+    saved.fixes = saved.fixes.slice().sort((a, b) => a.t - b.t);
+    return saved;
   } catch {
     return null;
   }
@@ -172,11 +181,24 @@ export function TripMonitor({
       const dev = res.devices.find((d) => d.id === s.deviceId);
       if (!dev) return;
       const lastT = s.fixes.length ? s.fixes[s.fixes.length - 1].t : 0;
-      const fresh = fixesOf(dev).filter((f) => f.t > s.startedAt && f.t > lastT);
+      const known = new Set(s.fixes.map((f) => f.t));
+      const fresh = fixesOf(dev).filter((f) => f.t > s.startedAt && !known.has(f.t));
       if (fresh.length === 0) return;
-      let st = liveRef.current;
-      for (const f of fresh) st = processFix(st, planned, f);
-      const next: Saved = { ...s, fixes: [...s.fixes, ...fresh], alerts: st.alerts };
+      // Usually every new fix is newer than the last one and they are fed
+      // straight through. When the tracker uploads a buffered backlog (Wi-Fi
+      // dropped), older fixes turn up late: merge them in recorded_at order
+      // and replay from the start, which the pipeline makes exact and cheap.
+      let st: MonitorState;
+      let fixes: Fix[];
+      if (fresh[0].t > lastT) {
+        st = liveRef.current;
+        for (const f of fresh) st = processFix(st, planned, f);
+        fixes = [...s.fixes, ...fresh];
+      } else {
+        fixes = [...s.fixes, ...fresh].sort((a, b) => a.t - b.t);
+        st = replay(planned, fixes);
+      }
+      const next: Saved = { ...s, fixes, alerts: st.alerts };
       savedRef.current = next;
       liveRef.current = st;
       setSaved(next);
@@ -218,12 +240,26 @@ export function TripMonitor({
     if (simTimer.current != null) window.clearInterval(simTimer.current);
   }, []);
 
-  function start() {
+  async function start() {
     const deviceId = choice || saved?.deviceId;
     if (!deviceId) return;
+    // The cut-off is compared with the tracker's recorded_at (GPS UTC), so
+    // take it from the server clock, never the laptop's: a laptop a couple
+    // of minutes fast would otherwise drop every real fix. Ask the server
+    // right now rather than trusting an offset that may not be loaded yet.
+    let nowServer = Date.now() + serverOffsetMs;
+    if (!saved) {
+      try {
+        const res = await callFunction<DevicesLiveResponse>("devices-live");
+        const serverMs = Date.parse(res.server_time);
+        if (!Number.isNaN(serverMs)) nowServer = serverMs;
+      } catch {
+        // Fall back to the last known offset.
+      }
+    }
     const next: Saved = saved
       ? { ...saved, deviceId }
-      : { deviceId, startedAt: Date.now() + serverOffsetMs, fixes: [], alerts: [] };
+      : { deviceId, startedAt: nowServer - START_GRACE_MS, fixes: [], alerts: [] };
     savedRef.current = next;
     setSaved(next);
     save(tripId, next);
@@ -274,6 +310,7 @@ export function TripMonitor({
   }
 
   const view = demo ?? live;
+  const alertsUi = useAlertPopups(view.alerts);
   const device = devices.find((d) => d.id === saved?.deviceId) ?? null;
   const nowMs = Date.now() + serverOffsetMs;
 
@@ -297,6 +334,7 @@ export function TripMonitor({
 
   return (
     <div className="flex flex-col gap-4">
+      <AlertPopups popups={alertsUi.popups} dismiss={alertsUi.dismiss} />
       <TripMonitorMap
         routePath={planned.path}
         markers={markers}
@@ -349,7 +387,8 @@ export function TripMonitor({
                   </label>
                 )}
                 <div className="flex flex-wrap gap-2">
-                  <Button onClick={start} disabled={!(choice || saved?.deviceId)}>{strings.monitor.start}</Button>
+                  <Button onClick={() => { unlockAudio(); void start(); }} disabled={!(choice || saved?.deviceId)}>{strings.monitor.start}</Button>
+                  <Button variant="secondary" onClick={alertsUi.test}>{strings.monitor.testAlert}</Button>
                   {saved && <Button variant="ghost" onClick={resetLive}>{strings.monitor.reset}</Button>}
                 </div>
               </div>

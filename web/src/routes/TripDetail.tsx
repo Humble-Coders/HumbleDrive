@@ -4,6 +4,7 @@ import { callFunction, messageFor, ApiError } from "../lib/api";
 import { strings } from "../strings";
 import { duration, distance, dateTime } from "../lib/format";
 import { TripMonitor } from "../components/TripMonitor";
+import { CodeDisplay } from "../components/CodeDisplay";
 import { StatusPill } from "../components/StatusPill";
 import {
   Banner,
@@ -70,6 +71,8 @@ export function TripDetail() {
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The code from a resend, shown once (the server never returns it again). */
+  const [newCode, setNewCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmResend, setConfirmResend] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -92,14 +95,34 @@ export function TripDetail() {
     void load();
   }, [load]);
 
+  // While the run is open, refresh quietly so "Start run" (pending → active)
+  // and the delivery photo / completion show up without a manual reload.
+  const open = trip?.status === "pending" || trip?.status === "active";
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const res = await callFunction<{ trip: TripDetailBody }>("trips", {
+          body: { action: "detail", trip_id: id },
+        });
+        setTrip(res.trip);
+      } catch {
+        // A missed refresh is harmless; the next one retries.
+      }
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [open, id]);
+
   async function resend() {
     setBusy(true);
     setError(null);
     try {
-      const res = await callFunction<{ code_sent: boolean }>("trips", {
+      const res = await callFunction<{ code_sent: boolean; code?: string }>("trips", {
         body: { action: "resend", trip_id: id },
       });
       setConfirmResend(false);
+      setNewCode(res.code ?? null);
       setNotice(res.code_sent ? strings.trips.resendDone : strings.trips.resendFailed);
       await load();
     } catch (err) {
@@ -169,6 +192,7 @@ export function TripDetail() {
 
       {error && <div className="mb-4"><Banner>{error}</Banner></div>}
       {notice && <div className="mb-4"><Banner tone="info">{notice}</Banner></div>}
+      {newCode && <div className="mb-4 flex justify-center"><CodeDisplay code={newCode} /></div>}
       {trip.status === "cancelled" && (
         <div className="mb-4">
           <Banner tone="info">

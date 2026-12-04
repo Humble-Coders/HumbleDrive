@@ -64,6 +64,10 @@ export interface MonitorState {
   recent: Fix[];
   /** Smoothed points from the last two minutes, for the stopped check. */
   smoothed: TimedPoint[];
+  /** Accepted raw fixes from the last two minutes, for speed fits. A
+   *  least-squares fit on raw fixes is unbiased; the median isn't (it
+   *  "sticks" and hides slow movement under 25-40 m of noise). */
+  raw: TimedPoint[];
   current: TimedPoint | null;
   /** The cleaned path to draw. */
   drawn: LatLng[];
@@ -77,6 +81,8 @@ export interface MonitorState {
   backCount: number;
   /** Centroid of the current stopped-on-road episode, if one is open. */
   stopped: LatLng | null;
+  /** Consecutive fixes that looked stopped (alert after STOPPED_CONFIRM). */
+  stillRun: number;
   stops: Record<string, StopTrack>;
   arrived: boolean;
   /** Newest first. */
@@ -88,7 +94,7 @@ export interface MonitorState {
 /* ------------------------------------------------------------- Tunables */
 
 const MAX_SPEED_MPS = 45;
-const MAX_HDOP = 8;
+const MAX_HDOP = 20;
 /** After this many speed rejections in a row, accept anyway: the tracker
  *  really did move (or the last accepted fix was the bad one). */
 const MAX_SPEED_REJECTS = 2;
@@ -104,14 +110,30 @@ const OFF_ROUTE_MIN_MS = 20_000;
 const STOPPED_WINDOW_MS = 60_000;
 const STOPPED_COVER_MS = 55_000;
 const STOPPED_RADIUS_M = 30;
+/** A slow walk (or crawling traffic) can stay inside STOPPED_RADIUS_M once
+ *  the median has compressed it, so "stopped" also needs the window's
+ *  fitted speed to be near zero. Measured on synthetic 25-40 m noise at one
+ *  fix per 5 s: standing still fits well under this, walking well over. */
+const STOPPED_MAX_MPS = 0.6;
+/** Looser, because a 30 s fit is noisier: "not walking briskly". */
+const STOPPED_HALF_MAX_MPS = 0.8;
+/** Consecutive fixes that must look stopped. One noisy window is common over
+ *  a long walk; several in a row much less so. */
+const STOPPED_CONFIRM = 2;
 const STOPPED_CLEAR_M = 50;
 const PLANNED_PLACE_M = 80;
 const BREAK_RADIUS_M = 80;
 const BREAK_PASSED_M = 150;
 const BREAK_MIN_MS = 30_000;
+/** Only time spent (nearly) still counts as a break: walking or driving
+ *  slowly past a stop can easily spend 30 s+ inside BREAK_RADIUS_M. Judged on
+ *  the fitted speed along the route over the last BREAK_SPEED_WINDOW_MS. */
+const BREAK_STILL_MPS = 0.6;
+const BREAK_SPEED_WINDOW_MS = 40_000;
 const ARRIVED_M = 80;
 /** Only count progress when near the route, so a detour can't jump it. */
 const PROGRESS_NEAR_M = 200;
+const PROGRESS_JUMP_M = 100;
 
 /* ------------------------------------------------------------- Geometry */
 
@@ -240,6 +262,30 @@ export function buildRoute(
   return route;
 }
 
+/** Least-squares slope of values over time, in units per second. */
+function slopePerS(ts: number[], vs: number[]): number {
+  const n = ts.length;
+  if (n < 2) return 0;
+  const tm = ts.reduce((a, b) => a + b, 0) / n;
+  const vm = vs.reduce((a, b) => a + b, 0) / n;
+  let stt = 0;
+  let stv = 0;
+  for (let i = 0; i < n; i++) {
+    stt += (ts[i] - tm) ** 2;
+    stv += (ts[i] - tm) * (vs[i] - vm);
+  }
+  return stt === 0 ? 0 : (stv / stt) * 1000;
+}
+
+/** Fitted ground speed (m/s) of a run of timed points. */
+function fittedSpeed(pts: TimedPoint[]): number {
+  if (pts.length < 2) return 0;
+  const ref = pts[0];
+  const xy = pts.map((p) => toXY(p, ref));
+  const ts = pts.map((p) => p.t);
+  return Math.hypot(slopePerS(ts, xy.map((p) => p.x)), slopePerS(ts, xy.map((p) => p.y)));
+}
+
 function median(values: number[]): number {
   const s = values.slice().sort((a, b) => a - b);
   const mid = Math.floor(s.length / 2);
@@ -254,6 +300,7 @@ export function initialState(): MonitorState {
     speedRejects: 0,
     recent: [],
     smoothed: [],
+    raw: [],
     current: null,
     drawn: [],
     lastDrawnProgress: null,
@@ -264,6 +311,7 @@ export function initialState(): MonitorState {
     offRoute: false,
     backCount: 0,
     stopped: null,
+    stillRun: 0,
     stops: {},
     arrived: false,
     alerts: [],
@@ -307,10 +355,17 @@ export function processFix(prev: MonitorState, route: PlannedRoute, fix: Fix): M
   };
   s.current = sm;
   s.smoothed = [...s.smoothed.filter((p) => p.t >= sm.t - 2 * STOPPED_WINDOW_MS), sm];
+  s.raw = [...(s.raw ?? []).filter((p) => p.t >= fix.t - 2 * STOPPED_WINDOW_MS), { lat: fix.lat, lng: fix.lng, t: fix.t }];
 
   const proj = projectOnRoute(route, sm);
   s.distFromRoute = proj.dist;
-  if (proj.dist <= PROGRESS_NEAR_M) s.progress = Math.max(s.progress, proj.progress);
+  // Progress can't leap further than the tracker could have travelled: on a
+  // loop (start next to the end) the nearest segment at the start can be the
+  // last one, which would otherwise "pass" every stop and arrive at once.
+  const maxAdvance = PROGRESS_JUMP_M + MAX_SPEED_MPS * ((fix.t - (last?.t ?? fix.t)) / 1000);
+  if (proj.dist <= PROGRESS_NEAR_M && proj.progress <= s.progress + maxAdvance) {
+    s.progress = Math.max(s.progress, proj.progress);
+  }
 
   drawPoint(s, route, sm, proj);
   checkOffRoute(s, proj.dist, sm.t);
@@ -374,19 +429,43 @@ function checkOffRoute(s: MonitorState, dist: number, t: number) {
 function checkStopped(s: MonitorState, route: PlannedRoute, sm: TimedPoint) {
   if (s.stopped && distanceM(sm, s.stopped) > STOPPED_CLEAR_M) s.stopped = null;
   if (s.stopped) return;
+  // Off the route (or heading out there) the off-route alert already says
+  // what's wrong, and an out-and-back detour cancels out in the speed fit,
+  // which can look like standing still. Only judge "stopped" on the route.
+  if (s.offRoute || s.offCount > 0) {
+    s.stillRun = 0;
+    return;
+  }
 
+  const c = stoppedCentroid(s, route, sm);
+  s.stillRun = c ? (s.stillRun ?? 0) + 1 : 0;
+  if (!c || s.stillRun < STOPPED_CONFIRM) return;
+
+  s.stillRun = 0;
+  s.stopped = c;
+  addAlert(s, "stopped", sm.t, "warning", strings.monitor.stoppedTitle, strings.monitor.stoppedDetail);
+}
+
+/** Centroid of the last minute if it looks like standing still on the road. */
+function stoppedCentroid(s: MonitorState, route: PlannedRoute, sm: TimedPoint): LatLng | null {
   const win = s.smoothed.filter((p) => p.t >= sm.t - STOPPED_WINDOW_MS);
-  if (win.length < 3 || sm.t - win[0].t < STOPPED_COVER_MS) return;
+  if (win.length < 3 || sm.t - win[0].t < STOPPED_COVER_MS) return null;
   const c = {
     lat: win.reduce((a, p) => a + p.lat, 0) / win.length,
     lng: win.reduce((a, p) => a + p.lng, 0) / win.length,
   };
-  if (!win.every((p) => distanceM(p, c) <= STOPPED_RADIUS_M)) return;
-  const planned = [...route.stops, route.dest];
-  if (planned.some((p) => distanceM(p, c) <= PLANNED_PLACE_M)) return;
-
-  s.stopped = c;
-  addAlert(s, "stopped", sm.t, "warning", strings.monitor.stoppedTitle, strings.monitor.stoppedDetail);
+  if (!win.every((p) => distanceM(p, c) <= STOPPED_RADIUS_M)) return null;
+  const rawWin = s.raw.filter((p) => p.t >= sm.t - STOPPED_WINDOW_MS);
+  if (fittedSpeed(rawWin) > STOPPED_MAX_MPS) return null;
+  // ...and the oldest half of the window must already be still, so a short
+  // pause (30 s at a crossing) after walking doesn't pass for a 60 s stop.
+  const firstHalf = rawWin.filter((p) => p.t <= sm.t - STOPPED_WINDOW_MS / 2);
+  if (firstHalf.length >= 4 && fittedSpeed(firstHalf) > STOPPED_HALF_MAX_MPS) return null;
+  // The origin counts as planned too: waiting there before setting off (or
+  // while monitoring is being started) is not "stopped on the road".
+  const planned = [...route.stops, route.dest, route.origin];
+  if (planned.some((p) => distanceM(p, c) <= PLANNED_PLACE_M)) return null;
+  return c;
 }
 
 /** 6. Breaks: time spent near each planned stop, judged once the driver is
@@ -394,16 +473,30 @@ function checkStopped(s: MonitorState, route: PlannedRoute, sm: TimedPoint) {
 function checkBreaks(s: MonitorState, route: PlannedRoute, sm: TimedPoint) {
   if (route.stops.length === 0) return;
   const next: Record<string, StopTrack> = { ...s.stops };
+  const atDest = atDestination(s, route, sm);
+  let still: boolean | null = null; // computed lazily, only near a stop
   for (const stop of route.stops) {
     const tr: StopTrack = { ...(next[stop.id] ?? { dwellMs: 0, lastInsideT: null, done: false }) };
     if (tr.done) continue;
-    if (distanceM(sm, stop) <= BREAK_RADIUS_M) {
-      if (tr.lastInsideT != null) tr.dwellMs += sm.t - tr.lastInsideT;
+    const inside = distanceM(sm, stop) <= BREAK_RADIUS_M;
+    if (inside) {
+      if (still == null) {
+        const win = s.raw.filter((p) => p.t >= sm.t - BREAK_SPEED_WINDOW_MS);
+        // Speed along the route: walking/driving past moves progress, and
+        // sideways GPS wander doesn't count as movement.
+        still = win.length >= 5 && Math.abs(slopePerS(
+          win.map((p) => p.t),
+          win.map((p) => projectOnRoute(route, p).progress),
+        )) <= BREAK_STILL_MPS;
+      }
+      if (still && tr.lastInsideT != null) tr.dwellMs += sm.t - tr.lastInsideT;
       tr.lastInsideT = sm.t;
     } else {
       tr.lastInsideT = null;
     }
-    if (s.progress > stop.progress + BREAK_PASSED_M) {
+    // Judged once clearly past the stop, or on reaching the destination when
+    // the stop is too close to the end to ever be "150 m past".
+    if (s.progress > stop.progress + BREAK_PASSED_M || (atDest && !inside)) {
       tr.done = true;
       const secs = Math.round(tr.dwellMs / 1000);
       if (tr.dwellMs < BREAK_MIN_MS) {
@@ -420,8 +513,14 @@ function checkBreaks(s: MonitorState, route: PlannedRoute, sm: TimedPoint) {
 }
 
 /** 7. Arrival. */
+/** Near the destination, and at least halfway along the route (so a loop
+ *  that ends where it started doesn't "arrive" at the start). */
+function atDestination(s: MonitorState, route: PlannedRoute, sm: TimedPoint): boolean {
+  return distanceM(sm, route.dest) <= ARRIVED_M && s.progress >= route.length / 2;
+}
+
 function checkArrival(s: MonitorState, route: PlannedRoute, sm: TimedPoint) {
-  if (s.arrived || distanceM(sm, route.dest) > ARRIVED_M) return;
+  if (s.arrived || !atDestination(s, route, sm)) return;
   s.arrived = true;
   addAlert(s, "arrived", sm.t, "info", strings.monitor.arrivedTitle, strings.monitor.arrivedDetail);
 }

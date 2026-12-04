@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.humblecoders.humbledrive.domain.RunRepository
@@ -60,6 +61,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppRoot(repository: RunRepository, onResolved: () -> Unit) {
     var hasSession by remember { mutableStateOf<Boolean?>(null) }
+    // Bumped every time a run ends. Activity-scoped ViewModels outlive their
+    // composable, so without a fresh key the old CodeViewModel (verified=true)
+    // and RunViewModel (ended=true) would be reused and bounce the screen
+    // between code entry and run forever after a sign-out.
+    var generation by rememberSaveable { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
@@ -73,7 +79,7 @@ private fun AppRoot(repository: RunRepository, onResolved: () -> Unit) {
         null -> Unit
 
         false -> {
-            val vm: CodeViewModel = viewModel(factory = CodeViewModel.Factory(repository))
+            val vm: CodeViewModel = viewModel(key = "code-$generation", factory = CodeViewModel.Factory(repository))
             val state by vm.state.collectAsState()
 
             LaunchedEffect(state.verified) {
@@ -88,14 +94,18 @@ private fun AppRoot(repository: RunRepository, onResolved: () -> Unit) {
         }
 
         true -> {
-            val vm: RunViewModel = viewModel(factory = RunViewModel.Factory(repository))
+            val vm: RunViewModel = viewModel(key = "run-$generation", factory = RunViewModel.Factory(repository))
             val state by vm.state.collectAsState()
 
             // The run ended or the session died: back to code entry rather than
             // leaving the driver on a screen that no longer tells the truth.
             LaunchedEffect(state.ended) {
                 if (state.ended) {
-                    scope.launch { hasSession = repository.hasSession() }
+                    scope.launch {
+                        val stillSignedIn = repository.hasSession()
+                        if (!stillSignedIn) generation++
+                        hasSession = stillSignedIn
+                    }
                 }
             }
 

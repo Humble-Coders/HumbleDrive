@@ -10,6 +10,10 @@
 //   The code is a credential. It is generated, hashed, and handed to the email
 //   once. code_hash is never returned by any action, not for debugging, not
 //   behind a flag. A supervisor who is asked "what was the code?" resends.
+//   Demo decision (2026-12-04, product owner): create and resend ALSO return
+//   the plaintext code once, in that same response, so the supervisor can show
+//   it on screen. It is never stored in plaintext and no other action returns
+//   it. This departs from CLAUDE.md rule 8; revisit before production.
 //
 //   The trip is written BEFORE the email is sent. If Resend fails, the trip
 //   still exists as pending and the dashboard offers a resend — the supervisor
@@ -119,7 +123,7 @@ export function makeHandler(auth: AuthDeps, db: TripsDeps, email: EmailDeps): Ha
         const result = to ? await sendCode(email, to, code) : { sent: false };
         if (result.sent) await db.markCodeSent(tripId);
 
-        return jsonResponse({ trip_id: tripId, code_sent: result.sent });
+        return jsonResponse({ trip_id: tripId, code_sent: result.sent, code });
       }
 
       case "resend": {
@@ -138,7 +142,7 @@ export function makeHandler(auth: AuthDeps, db: TripsDeps, email: EmailDeps): Ha
         const result = to ? await sendCode(email, to, code) : { sent: false };
         if (result.sent) await db.markCodeSent(tripId);
 
-        return jsonResponse({ code_sent: result.sent });
+        return jsonResponse({ code_sent: result.sent, code });
       }
 
       case "list": {

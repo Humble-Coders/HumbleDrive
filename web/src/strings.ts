@@ -231,6 +231,7 @@ export const strings = {
       "The run was created, but the code didn't send. Open it from Trips and use Resend.",
     planAnother: "Plan another run",
     viewTrips: "Go to Trips",
+    openTrip: "Open this trip",
   },
 
   map: {
@@ -361,7 +362,22 @@ export const strings = {
     back: "Go to Trips",
   },
 
+  driverCode: {
+    // Shown once, right after the code is created or resent. It is also
+    // emailed; the server never shows it again after this response.
+    label: "Driver code",
+    hint: "Also emailed to the driver. They type it into the app.",
+    copy: "Copy",
+    copied: "Copied",
+  },
+
   monitor: {
+    popupWarning: "Alert",
+    popupInfo: "Update",
+    popupDismiss: "Dismiss",
+    testAlert: "Test alert sound",
+    testAlertTitle: "Test alert",
+    testAlertDetail: "This is what an alert looks and sounds like. Turn the volume up.",
     title: "Live monitoring",
     intro: "Pick the tracker in this vehicle and start monitoring. Alerts appear here while this page is open.",
     trackerLabel: "Tracker",

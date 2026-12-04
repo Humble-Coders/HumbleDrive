@@ -18,6 +18,7 @@ import {
   StepIndicator,
 } from "../components/ui";
 import { IconPin, IconRoute } from "../components/icons";
+import { CodeDisplay } from "../components/CodeDisplay";
 
 /**
  * The planning wizard.
@@ -136,7 +137,7 @@ export function Plan() {
   const [error, setError] = useState<string | null>(null);
   const [drivers, setDrivers] = useState<DriverOption[] | null>(null);
   const [sending, setSending] = useState(false);
-  const [done, setDone] = useState<{ codeSent: boolean } | null>(null);
+  const [done, setDone] = useState<{ codeSent: boolean; code: string | null; tripId: string } | null>(null);
   const [pinMode, setPinMode] = useState<PinKind | null>(null);
 
   const patch = useCallback((next: Partial<WizardState>) => setS((prev) => ({ ...prev, ...next })), []);
@@ -276,7 +277,7 @@ export function Plan() {
     setSending(true);
     setError(null);
     try {
-      const res = await callFunction<{ trip_id: string; code_sent: boolean }>("trips", {
+      const res = await callFunction<{ trip_id: string; code_sent: boolean; code?: string }>("trips", {
         body: {
           action: "create",
           driver_id: s.driverId,
@@ -308,7 +309,7 @@ export function Plan() {
       // Cleared on success so a refresh cannot offer to recreate a trip that
       // already exists.
       sessionStorage.removeItem(STORAGE_KEY);
-      setDone({ codeSent: res.code_sent });
+      setDone({ codeSent: res.code_sent, code: res.code ?? null, tripId: res.trip_id });
     } catch (err) {
       setError(messageFor(err));
     } finally {
@@ -324,13 +325,17 @@ export function Plan() {
           title={strings.plan.createdTitle}
           body={done.codeSent ? strings.plan.createdBody : strings.plan.createdNoEmail}
           action={
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button onClick={() => { setDone(null); setS(EMPTY); setDrivers(null); }}>
-                {strings.plan.planAnother}
-              </Button>
-              <Button variant="secondary" onClick={() => navigate("/trips")}>
-                {strings.plan.viewTrips}
-              </Button>
+            <div className="flex flex-col items-center gap-4">
+              {done.code && <CodeDisplay code={done.code} />}
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button onClick={() => navigate(`/trips/${done.tripId}`)}>{strings.plan.openTrip}</Button>
+                <Button variant="secondary" onClick={() => { setDone(null); setS(EMPTY); setDrivers(null); }}>
+                  {strings.plan.planAnother}
+                </Button>
+                <Button variant="secondary" onClick={() => navigate("/trips")}>
+                  {strings.plan.viewTrips}
+                </Button>
+              </div>
             </div>
           }
         />
