@@ -40,6 +40,104 @@ If you didn't expect this, you can ignore it.`;
   return { html, text };
 }
 
+/* ------------------------------------------------------------ Gmail SMTP */
+
+// Demo option (2026-12-05): send through Gmail with an app password when
+// SMTP_USER + SMTP_PASS are set as function secrets. Implicit TLS on 465 —
+// Supabase blocks outbound 25 and 587. Minimal client, no dependencies.
+interface SmtpConfig {
+  host: string;
+  port: number;
+  user: string;
+  pass: string;
+  fromName: string;
+}
+
+function smtpConfig(): SmtpConfig | null {
+  const user = Deno.env.get("SMTP_USER");
+  const pass = Deno.env.get("SMTP_PASS");
+  if (!user || !pass) return null;
+  return {
+    host: Deno.env.get("SMTP_HOST") ?? "smtp.gmail.com",
+    port: Number(Deno.env.get("SMTP_PORT") ?? 465),
+    user,
+    pass: pass.replace(/\s+/g, ""), // Gmail shows app passwords in groups of 4
+    fromName: Deno.env.get("SMTP_FROM_NAME") ?? "Humble Drive",
+  };
+}
+
+const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+
+async function smtpSend(cfg: SmtpConfig, to: string, subject: string, text: string, html: string): Promise<void> {
+  const conn = await Deno.connectTls({ hostname: cfg.host, port: cfg.port });
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  let buf = "";
+  const chunk = new Uint8Array(4096);
+
+  const reply = async (): Promise<string> => {
+    for (;;) {
+      const lines = buf.split("\r\n");
+      for (let i = 0; i < lines.length - 1; i++) {
+        if (/^\d{3} /.test(lines[i])) {
+          const out = lines.slice(0, i + 1).join("\n");
+          buf = lines.slice(i + 1).join("\r\n");
+          return out;
+        }
+      }
+      const n = await conn.read(chunk);
+      if (n === null) throw new Error("SMTP connection closed");
+      buf += dec.decode(chunk.subarray(0, n));
+    }
+  };
+  const expect = async (code: string, what: string) => {
+    const r = await reply();
+    const last = r.split("\n").pop() ?? "";
+    if (!last.startsWith(code)) throw new Error(`SMTP ${what} failed: ${last.slice(0, 120)}`);
+  };
+  const send = async (line: string, code: string, what: string) => {
+    await conn.write(enc.encode(line + "\r\n"));
+    await expect(code, what);
+  };
+
+  try {
+    await expect("220", "greeting");
+    await send("EHLO humble-drive", "250", "EHLO");
+    await send("AUTH LOGIN", "334", "AUTH");
+    await send(b64(cfg.user), "334", "AUTH user");
+    await send(b64(cfg.pass), "235", "AUTH password (check SMTP_USER / app password)");
+    await send(`MAIL FROM:<${cfg.user}>`, "250", "MAIL FROM");
+    await send(`RCPT TO:<${to}>`, "250", "RCPT TO");
+    await send("DATA", "354", "DATA");
+    const boundary = "hd-" + crypto.randomUUID();
+    const msg = [
+      `From: "${cfg.fromName}" <${cfg.user}>`,
+      `To: <${to}>`,
+      `Subject: ${subject}`,
+      `Date: ${new Date().toUTCString()}`,
+      `Message-ID: <${crypto.randomUUID()}@humble-drive>`,
+      "MIME-Version: 1.0",
+      `Content-Type: multipart/alternative; boundary="${boundary}"`,
+      "",
+      `--${boundary}`,
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      text,
+      `--${boundary}`,
+      "Content-Type: text/html; charset=utf-8",
+      "",
+      html,
+      `--${boundary}--`,
+    ].join("\r\n")
+      // SMTP dot-stuffing: a line starting with "." must be doubled.
+      .replace(/\r\n\./g, "\r\n..");
+    await send(msg + "\r\n.", "250", "message");
+    await conn.write(enc.encode("QUIT\r\n")).catch(() => 0);
+  } finally {
+    try { conn.close(); } catch { /* already closed */ }
+  }
+}
+
 /**
  * Send a code. Never throws: the caller has already written the trip, and a
  * mail failure must cost an email rather than the whole plan.
@@ -49,10 +147,21 @@ export async function sendCode(
   to: string,
   code: string,
 ): Promise<SendResult> {
+  const { html, text } = body(code);
+
+  const smtp = smtpConfig();
+  if (smtp) {
+    try {
+      await smtpSend(smtp, to, "Your Humble Drive code", text, html);
+      return { sent: true };
+    } catch (err) {
+      // Logged without the code or the password; falls through to Resend.
+      console.error("Gmail SMTP send failed:", err instanceof Error ? err.message : err);
+    }
+  }
+
   const key = deps.apiKey();
   if (!key) return { sent: false };
-
-  const { html, text } = body(code);
 
   try {
     const res = await deps.fetch("https://api.resend.com/emails", {

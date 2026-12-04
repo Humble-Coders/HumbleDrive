@@ -26,3 +26,8 @@ verify_jwt = false
 # Supervisor endpoint, polled by the Live tracker page. Off so CORS preflight
 # and the error contract work, exactly as for admin-me; requireAdmin gates it.
 verify_jwt = false
+
+[functions.ai-assistant]
+# Supervisor endpoint for the web AI assistant. Off so CORS preflight and the
+# error contract work, exactly as for admin-me; requireAdmin gates it.
+verify_jwt = false
