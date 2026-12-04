@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { callFunction, messageFor, ApiError } from "../lib/api";
 import { strings } from "../strings";
 import { duration, distance, dateTime } from "../lib/format";
-import { RouteMap, type MapMarker } from "../components/RouteMap";
+import { TripMonitor } from "../components/TripMonitor";
 import { StatusPill } from "../components/StatusPill";
 import {
   Banner,
@@ -50,6 +50,8 @@ interface TripDetailBody {
   receiver_phone: string | null;
   cancel_reason: string | null;
   cancelled_at: string | null;
+  /** Signed URL of the delivery photo; optional until the backend sends it. */
+  delivery_photo_url?: string | null;
   drivers: { id: string; name: string; email: string; phone: string | null } | null;
   routes: {
     origin_name: string; origin_lat: number; origin_lng: number;
@@ -147,14 +149,6 @@ export function TripDetail() {
   const totalSeconds = (route?.drive_duration_s ?? 0) + breakSeconds;
   const isLive = trip.status === "pending" || trip.status === "active";
 
-  const markers: MapMarker[] = route
-    ? [
-      { lat: route.origin_lat, lng: route.origin_lng, label: route.origin_name, kind: "origin" as const },
-      ...stops.map((st) => ({ lat: st.lat, lng: st.lng, label: `${st.seq}. ${st.name}`, kind: "stop" as const })),
-      { lat: route.dest_lat, lng: route.dest_lng, label: route.dest_name, kind: "destination" as const },
-    ]
-    : [];
-
   return (
     <>
       <PageHeader
@@ -186,14 +180,19 @@ export function TripDetail() {
 
       <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
         <div className="flex flex-col gap-4">
-          <RouteMap
-            polylines={route ? [{ encoded: route.encoded_polyline, selected: true }] : []}
-            markers={markers}
-            className="min-h-64 lg:min-h-[24rem]"
-          />
-          <Card>
-            <p className="text-sm text-muted-text">{strings.trips.trackingSoon}</p>
-          </Card>
+          {route && <TripMonitor tripId={trip.id} route={route} stops={stops} />}
+          {trip.delivery_photo_url && (
+            <Card className="flex flex-col gap-3">
+              <h2 className="font-medium">{strings.monitor.deliveryPhoto}</h2>
+              <a href={trip.delivery_photo_url} target="_blank" rel="noreferrer">
+                <img
+                  src={trip.delivery_photo_url}
+                  alt={strings.monitor.deliveryPhotoAlt}
+                  className="max-h-[28rem] w-full rounded-[var(--radius-token)] border border-edge object-contain bg-secondary"
+                />
+              </a>
+            </Card>
+          )}
         </div>
 
         <div className="flex flex-col gap-4">

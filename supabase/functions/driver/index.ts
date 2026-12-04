@@ -63,6 +63,60 @@ function deps(): DriverDeps {
       };
     },
 
+    async startTrip(tripId, at) {
+      const { data, error } = await db.from("trips")
+        .update({ status: "active", started_at: at })
+        .eq("id", tripId).eq("status", "pending")
+        .select("status").maybeSingle();
+      if (error) throw new Error(`start failed: ${error.message}`);
+      return data ? (data.status as string) : null;
+    },
+
+    async uploadPhoto(tripId, bytes, at) {
+      const path = `trips/${tripId}/${at.replace(/[:.]/g, "-")}.jpg`;
+      const put = () =>
+        db.storage.from("delivery-photos").upload(path, bytes, { contentType: "image/jpeg", upsert: false });
+      let { error } = await put();
+      if (error && /bucket not found/i.test(error.message)) {
+        // First photo ever: create the private bucket (same settings as the
+        // migration), then retry once. Lets the feature work before the
+        // migration has been applied.
+        await db.storage.createBucket("delivery-photos", {
+          public: false,
+          fileSizeLimit: 5 * 1024 * 1024,
+          allowedMimeTypes: ["image/jpeg"],
+        });
+        ({ error } = await put());
+      }
+      if (error) throw new Error(`photo upload failed: ${error.message}`);
+      return path;
+    },
+
+    async completeTrip(tripId, photoPath, at) {
+      // Demo: a driver who never pressed Start can still close the run, so
+      // pending is accepted too and started_at is backfilled. The status
+      // filter makes the transition atomic: a cancelled or already-completed
+      // trip matches nothing.
+      const { data: cur } = await db.from("trips").select("started_at").eq("id", tripId)
+        .maybeSingle();
+      const { data, error } = await db.from("trips")
+        .update({
+          status: "completed",
+          completed_at: at,
+          pod_photo_path: photoPath,
+          started_at: cur?.started_at ?? at,
+        })
+        .eq("id", tripId).in("status", ["pending", "active"])
+        .select("status").maybeSingle();
+      if (error) throw new Error(`complete failed: ${error.message}`);
+      return data ? (data.status as string) : null;
+    },
+
+    async tripStatus(tripId) {
+      const { data } = await db.from("trips").select("status").eq("id", tripId).maybeSingle();
+      return data ? (data.status as string) : null;
+    },
+
     async loadRun(tripId): Promise<RunPayload | null> {
       const { data } = await db.from("trips").select(RUN_SELECT).eq("id", tripId).maybeSingle();
       if (!data) return null;

@@ -49,6 +49,13 @@ function str(v: unknown): string | null {
   return typeof v === "string" && v.trim().length > 0 ? v.trim() : null;
 }
 
+/** Finite lat/lng inside the valid ranges. */
+export function validLatLng(lat: unknown, lng: unknown): boolean {
+  return typeof lat === "number" && typeof lng === "number" &&
+    Number.isFinite(lat) && Number.isFinite(lng) &&
+    lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+}
+
 export function makeHandler(auth: AuthDeps, db: TripsDeps, email: EmailDeps): Handler {
   return async (req: Request): Promise<Response> => {
     const supervisor = await requireAdmin(req, auth);
@@ -67,6 +74,20 @@ export function makeHandler(auth: AuthDeps, db: TripsDeps, email: EmailDeps): Ha
         const driverId = str(body.driver_id);
         if (!driverId) return errorResponse("bad_request", "Choose a driver for this run.");
         if (!body.route) return errorResponse("bad_request", "This run has no route.");
+        // Start/end may be map pins with no Google place_id; coordinates are
+        // what matter, so they are validated here rather than failing in SQL.
+        if (
+          !validLatLng(body.route.origin_lat, body.route.origin_lng) ||
+          !validLatLng(body.route.dest_lat, body.route.dest_lng)
+        ) {
+          return errorResponse("bad_request", "A route needs a start and an end.");
+        }
+        if (
+          Array.isArray(body.stops) &&
+          body.stops.some((st: { lat?: unknown; lng?: unknown } | null) => !validLatLng(st?.lat, st?.lng))
+        ) {
+          return errorResponse("bad_request", "One of the stops has no usable location.");
+        }
 
         const code = generateCode();
         const codeHash = await hashCode(code);

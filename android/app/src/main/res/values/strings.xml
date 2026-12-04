@@ -54,4 +54,15 @@
 
     <string name="minutes_short">%1$d min</string>
     <string name="loading">Loading…</string>
+
+    <string name="delivery_start">Start run</string>
+    <string name="delivery_active">You\'re on the road. When you reach the destination, take a photo of the delivered load.</string>
+    <string name="delivery_take_photo">I\'ve arrived — take photo proof</string>
+    <string name="delivery_preview_title">Photo proof</string>
+    <string name="delivery_upload">Upload</string>
+    <string name="delivery_retake">Retake</string>
+    <string name="delivery_done">Delivered ✓</string>
+    <string name="delivery_done_body">Photo proof sent. Your supervisor can see it now.</string>
+    <string name="delivery_no_camera">We couldn\'t open the camera on this phone.</string>
+    <string name="delivery_upload_failed">The photo didn\'t upload. Check your signal, then tap Upload again or retake it.</string>
 </resources>

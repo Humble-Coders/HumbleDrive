@@ -66,6 +66,42 @@ export interface DriverDeps extends DriverAuthDeps {
   hasSession(tripId: string): Promise<boolean>;
   createSession(tripId: string, tokenHash: string, deviceLabel: string | null): Promise<void>;
   loadRun(tripId: string): Promise<RunPayload | null>;
+  /** pending -> active. Returns the new status, or null if the trip was not
+   *  pending (the conditional update matched nothing). */
+  startTrip(tripId: string, at: string): Promise<string | null>;
+  /** Upload the JPEG to the private delivery-photos bucket; returns the path. */
+  uploadPhoto(tripId: string, bytes: Uint8Array, at: string): Promise<string>;
+  /** pending|active -> completed with the photo path. Null if the trip had
+   *  already left those states. */
+  completeTrip(tripId: string, photoPath: string, at: string): Promise<string | null>;
+  /** Current status, for a precise error when a conditional update misses. */
+  tripStatus(tripId: string): Promise<string | null>;
+}
+
+/** Roughly 3 MB decoded. The app sends ~1280 px JPEG at q75, far smaller. */
+export const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
+
+function decodeBase64(raw: string): Uint8Array | null {
+  try {
+    const clean = raw.replace(/^data:[^,]*,/, "").replace(/\s+/g, "");
+    const bin = atob(clean);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function isJpeg(b: Uint8Array): boolean {
+  return b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+}
+
+/** Map a status the trip has already moved to into the driver error code. */
+function movedOn(status: string | null): Response {
+  if (status === "cancelled") return errorResponse("trip_cancelled");
+  if (status === "completed") return errorResponse("trip_completed");
+  return errorResponse("session_expired");
 }
 
 export function makeHandler(deps: DriverDeps): Handler {
@@ -125,6 +161,55 @@ export function makeHandler(deps: DriverDeps): Handler {
       const run = await deps.loadRun(session.tripId);
       if (!run) return errorResponse("session_expired");
       return jsonResponse({ run });
+    }
+
+    if (body?.action === "start") {
+      const session = await requireDriverSession(req, deps);
+      if (session instanceof Response) return session;
+
+      // Idempotent: a retry after a dropped response is not an error.
+      if (session.status === "active") return jsonResponse({ status: "active" });
+
+      const now = new Date().toISOString();
+      const status = await deps.startTrip(session.tripId, now);
+      if (status === null) {
+        const current = await deps.tripStatus(session.tripId);
+        if (current === "active") return jsonResponse({ status: "active" });
+        return movedOn(current);
+      }
+      return jsonResponse({ status, started_at: now });
+    }
+
+    if (body?.action === "complete") {
+      const session = await requireDriverSession(req, deps);
+      if (session instanceof Response) return session;
+
+      const contentType = typeof body.content_type === "string"
+        ? body.content_type.toLowerCase()
+        : "image/jpeg";
+      if (contentType !== "image/jpeg" && contentType !== "image/jpg") {
+        return errorResponse("bad_request", "The photo needs to be a JPEG. Please retake it.");
+      }
+      if (typeof body.photo_base64 !== "string" || body.photo_base64.length === 0) {
+        return errorResponse("bad_request", "Take a photo at the destination first.");
+      }
+      // Cheap size check before decoding: base64 is 4 chars per 3 bytes.
+      if (body.photo_base64.length > Math.ceil(MAX_PHOTO_BYTES / 3) * 4 + 1024) {
+        return errorResponse("bad_request", "That photo is too large. Please retake it.");
+      }
+      const bytes = decodeBase64(body.photo_base64);
+      if (!bytes || !isJpeg(bytes)) {
+        return errorResponse("bad_request", "We couldn't read that photo. Please retake it.");
+      }
+      if (bytes.length > MAX_PHOTO_BYTES) {
+        return errorResponse("bad_request", "That photo is too large. Please retake it.");
+      }
+
+      const now = new Date().toISOString();
+      const path = await deps.uploadPhoto(session.tripId, bytes, now);
+      const status = await deps.completeTrip(session.tripId, path, now);
+      if (status === null) return movedOn(await deps.tripStatus(session.tripId));
+      return jsonResponse({ status, completed_at: now });
     }
 
     return errorResponse("bad_request", "Unknown action.");

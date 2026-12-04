@@ -82,10 +82,24 @@ function deps(): TripsDeps {
     },
 
     async detail(tripId: string) {
-      const { data, error } = await db.from("trips").select(DETAIL_SELECT).eq("id", tripId)
+      const { data, error } = await db.from("trips")
+        .select(`${DETAIL_SELECT}, pod_photo_path`).eq("id", tripId)
         .maybeSingle();
       if (error) throw new Error(`trip detail failed: ${error.message}`);
-      return data ?? null;
+      if (!data) return null;
+
+      // Delivery photo lives in a private bucket: hand out a 1-hour signed URL,
+      // never the object path itself.
+      // deno-lint-ignore no-explicit-any
+      const { pod_photo_path, ...trip } = data as any;
+      let delivery_photo_url: string | null = null;
+      if (pod_photo_path) {
+        const { data: signed, error: signErr } = await db.storage.from("delivery-photos")
+          .createSignedUrl(pod_photo_path, 60 * 60);
+        if (signErr) console.error("delivery photo sign failed:", signErr.message);
+        delivery_photo_url = signed?.signedUrl ?? null;
+      }
+      return { ...trip, completed_at: trip.completed_at ?? null, delivery_photo_url };
     },
 
     async cancel(tripId: string, reason: string | null, by: string) {

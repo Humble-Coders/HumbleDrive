@@ -29,7 +29,20 @@ data class RunUiState(
     val error: RunError? = null,
     val offline: Boolean = false,
     val ended: Boolean = false,
+    /** Start / photo-proof flow, modelled as explicit steps. */
+    val delivery: DeliveryStep = DeliveryStep.Idle,
+    /** Error from the last start/complete action, shown inline. */
+    val actionError: RunError? = null,
 )
+
+sealed interface DeliveryStep {
+    data object Idle : DeliveryStep
+    data object Starting : DeliveryStep
+    /** Photo taken, waiting for Upload / Retake. JPEG bytes, already downscaled. */
+    class Preview(val jpeg: ByteArray) : DeliveryStep
+    class Uploading(val jpeg: ByteArray) : DeliveryStep
+    data class Delivered(val completedAt: String?) : DeliveryStep
+}
 
 class RunViewModel(private val repository: RunRepository) : ViewModel() {
 
@@ -76,6 +89,64 @@ class RunViewModel(private val repository: RunRepository) : ViewModel() {
             } catch (e: Exception) {
                 android.util.Log.e("HumbleDrive", "Unexpected failure during run", e)
                 _state.update { it.copy(loading = false, error = RunError.UNKNOWN) }
+            }
+        }
+    }
+
+    fun startRun() {
+        if (_state.value.delivery != DeliveryStep.Idle) return
+        viewModelScope.launch {
+            _state.update { it.copy(delivery = DeliveryStep.Starting, actionError = null) }
+            try {
+                val status = repository.startRun()
+                _state.update {
+                    it.copy(delivery = DeliveryStep.Idle, run = it.run?.copy(status = status))
+                }
+            } catch (e: RunException) {
+                _state.update { it.copy(delivery = DeliveryStep.Idle, actionError = e.error) }
+            } catch (e: Exception) {
+                android.util.Log.e("HumbleDrive", "Start failed", e)
+                _state.update { it.copy(delivery = DeliveryStep.Idle, actionError = RunError.UNKNOWN) }
+            }
+        }
+    }
+
+    /** A photo was captured and encoded by the screen. Null = user backed out. */
+    fun onPhotoCaptured(jpeg: ByteArray?) {
+        if (jpeg == null) return
+        _state.update { it.copy(delivery = DeliveryStep.Preview(jpeg), actionError = null) }
+    }
+
+    fun retakePhoto() {
+        _state.update { it.copy(delivery = DeliveryStep.Idle, actionError = null) }
+    }
+
+    fun uploadPhoto() {
+        val preview = _state.value.delivery as? DeliveryStep.Preview ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(delivery = DeliveryStep.Uploading(preview.jpeg), actionError = null) }
+            try {
+                val completedAt = repository.completeRun(preview.jpeg)
+                _state.update {
+                    it.copy(
+                        delivery = DeliveryStep.Delivered(completedAt),
+                        run = it.run?.copy(status = "completed"),
+                    )
+                }
+            } catch (e: RunException) {
+                if (e.error == RunError.TRIP_COMPLETED) {
+                    // A retry after a dropped response: the server already has it.
+                    _state.update {
+                        it.copy(delivery = DeliveryStep.Delivered(null), run = it.run?.copy(status = "completed"))
+                    }
+                } else {
+                    _state.update { it.copy(delivery = DeliveryStep.Preview(preview.jpeg), actionError = e.error) }
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("HumbleDrive", "Upload failed", e)
+                _state.update {
+                    it.copy(delivery = DeliveryStep.Preview(preview.jpeg), actionError = RunError.UNKNOWN)
+                }
             }
         }
     }

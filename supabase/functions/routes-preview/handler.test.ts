@@ -145,3 +145,24 @@ Deno.test("malformed coordinates and too many stops are bad_request", async () =
   const tooMany = Array.from({ length: MAX_STOPS + 1 }, () => ({ lat: 30, lng: 76 }));
   assertEquals((await handler(post({ origin: ORIGIN, destination: DEST, stops: tooMany }))).status, 400);
 });
+
+Deno.test("map pins: a point with lat/lng and no place_id previews and returns encoded_polyline", async () => {
+  const { deps: d, sent } = deps();
+  const pinOrigin = { lat: 30.90101, lng: 75.85729, place_id: "" };
+  const pinDest = { lat: 28.61391, lng: 77.20901 };
+  const res = await makeHandler(SUPERVISOR, d)(post({ origin: pinOrigin, destination: pinDest }));
+  assertEquals(res.status, 200);
+  assertEquals(sentBody(sent).origin.location.latLng, { latitude: 30.90101, longitude: 75.85729 });
+  const json = await res.json();
+  assertEquals(json.routes[0].encoded_polyline, "abc");
+});
+
+Deno.test("map pins: out-of-range coordinates are bad_request and never reach Google", async () => {
+  const { deps: d, sent } = deps();
+  const res = await makeHandler(SUPERVISOR, d)(
+    post({ origin: { lat: 95, lng: 75.8 }, destination: DEST }),
+  );
+  assertEquals(res.status, 400);
+  assertEquals((await res.json()).error, "bad_request");
+  assertEquals(sent.calls, 0);
+});

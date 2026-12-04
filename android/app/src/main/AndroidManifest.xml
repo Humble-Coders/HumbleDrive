@@ -4,6 +4,17 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- Photo proof uses the system camera app (TakePicturePreview), so no
+         CAMERA permission is needed — declaring it would actually force a
+         runtime grant before the intent may launch. Camera is optional. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".HumbleDriveApp"
         android:allowBackup="false"

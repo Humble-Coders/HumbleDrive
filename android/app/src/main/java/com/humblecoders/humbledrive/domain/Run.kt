@@ -79,5 +79,12 @@ interface RunRepository {
 
     suspend fun hasSession(): Boolean
 
+    /** pending -> active. Returns the new status. Throws RunException. */
+    suspend fun startRun(): String
+
+    /** Upload the delivery photo (JPEG bytes) and close the run. Returns the
+     *  server's completed_at. Throws RunException. */
+    suspend fun completeRun(jpeg: ByteArray): String
+
     suspend fun endSession()
 }

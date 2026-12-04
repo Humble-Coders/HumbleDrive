@@ -44,6 +44,10 @@ fun RunScreen(
     state: RunUiState,
     onRefresh: () -> Unit,
     onExit: () -> Unit,
+    onStart: () -> Unit = {},
+    onPhotoCaptured: (ByteArray?) -> Unit = {},
+    onUpload: () -> Unit = {},
+    onRetake: () -> Unit = {},
 ) {
     val run = state.run
 
@@ -105,6 +109,17 @@ fun RunScreen(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                )
+
+                Spacer(Modifier.height(16.dp))
+                DeliveryCard(
+                    status = run.status,
+                    delivery = state.delivery,
+                    actionError = state.actionError,
+                    onStart = onStart,
+                    onPhotoCaptured = onPhotoCaptured,
+                    onUpload = onUpload,
+                    onRetake = onRetake,
                 )
 
                 Spacer(Modifier.height(16.dp))

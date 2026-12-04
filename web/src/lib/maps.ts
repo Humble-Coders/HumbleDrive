@@ -112,3 +112,15 @@ export const LIVE_COLORS = {
   /** Shown while tiles load; matches LIVE_STYLE's base geometry. */
   background: "#1a2131",
 } as const;
+
+/** Trip monitoring map colours, all theme tokens: brand for the planned
+ *  route, gold for the driver's cleaned path, positive for the origin,
+ *  muted-text for planned stops, bg for marker outlines. */
+export const MONITOR_COLORS = {
+  route: "#4263a6",
+  path: "#f5c451",
+  origin: "#6fb28a",
+  stop: "#94a0b8",
+  destination: "#f5c451",
+  stroke: "#07090f",
+} as const;

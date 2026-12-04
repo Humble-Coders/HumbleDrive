@@ -103,6 +103,10 @@ private fun AppRoot(repository: RunRepository, onResolved: () -> Unit) {
                 state = state,
                 onRefresh = { vm.refresh() },
                 onExit = vm::exitRun,
+                onStart = vm::startRun,
+                onPhotoCaptured = vm::onPhotoCaptured,
+                onUpload = vm::uploadPhoto,
+                onRetake = vm::retakePhoto,
             )
         }
     }

@@ -53,6 +53,16 @@ export function PlaceSearch({
   const listId = useId();
   const inputId = useId();
 
+  // A value set from outside (e.g. a pin dropped on the map) replaces whatever
+  // was typed, so the input shows the place actually in use.
+  useEffect(() => {
+    if (value) {
+      setQuery(value.name);
+      setOpen(false);
+      setSuggestions([]);
+    }
+  }, [value?.name, value?.lat, value?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!query || query.trim().length < 2 || value?.name === query) {
       setSuggestions([]);

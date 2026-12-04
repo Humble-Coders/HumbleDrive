@@ -23,6 +23,22 @@ data class VerifyRequest(
 data class RunRequest(val action: String = "run")
 
 @Serializable
+data class StartRequest(val action: String = "start")
+
+@Serializable
+data class StartResponse(val status: String, @SerialName("started_at") val startedAt: String? = null)
+
+@Serializable
+data class CompleteRequest(
+    val action: String = "complete",
+    @SerialName("photo_base64") val photoBase64: String,
+    @SerialName("content_type") val contentType: String = "image/jpeg",
+)
+
+@Serializable
+data class CompleteResponse(val status: String, @SerialName("completed_at") val completedAt: String)
+
+@Serializable
 data class VerifyResponse(val token: String, val run: RunDto)
 
 @Serializable

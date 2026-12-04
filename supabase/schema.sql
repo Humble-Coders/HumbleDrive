@@ -216,3 +216,13 @@ revoke all on admins, drivers, routes, route_stops, trips,
               driver_sessions, trip_stop_events, track_points,
               devices, device_points
   from anon, authenticated;
+
+-- -------------------------------------------------------------- storage
+-- Delivery photo proof. Private bucket, no storage.objects policies: only an
+-- Edge Function holding the secret key reads or writes it, and supervisors
+-- get a 1-hour signed URL from trips-detail. trips.pod_photo_path holds the
+-- object path (trips/<trip_id>/<timestamp>.jpg).
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('delivery-photos', 'delivery-photos', false, 5242880, array['image/jpeg'])
+on conflict (id) do nothing;

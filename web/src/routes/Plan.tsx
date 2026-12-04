@@ -4,7 +4,7 @@ import { callFunction, messageFor } from "../lib/api";
 import { strings } from "../strings";
 import { duration, distance } from "../lib/format";
 import { PlaceSearch, type Place } from "../components/PlaceSearch";
-import { RouteMap, type MapMarker } from "../components/RouteMap";
+import { RouteMap, type LatLngPoint, type MapMarker } from "../components/RouteMap";
 import {
   Badge,
   Banner,
@@ -17,7 +17,6 @@ import {
 
   StepIndicator,
 } from "../components/ui";
-import { RouteGraphic } from "../components/RouteGraphic";
 import { IconPin, IconRoute } from "../components/icons";
 
 /**
@@ -103,6 +102,24 @@ const STOP_LABELS: Record<StopType, string> = {
   other: strings.plan.typeOther,
 };
 
+const NO_LINES: Array<{ encoded: string; selected: boolean }> = [];
+
+type PinKind = "origin" | "destination";
+
+/** A point placed on the map. It has no Google place, so place_id is empty
+ *  and it is named by its coordinates (no Geocoding on the browser key). */
+function pinPlace(p: LatLngPoint): Place {
+  const lat = Number(p.lat.toFixed(5));
+  const lng = Number(p.lng.toFixed(5));
+  return {
+    place_id: "",
+    name: `${strings.plan.pinName} (${lat.toFixed(5)}, ${lng.toFixed(5)})`,
+    address: strings.plan.pinAddress,
+    lat,
+    lng,
+  };
+}
+
 function load(): WizardState {
   try {
     const raw = sessionStorage.getItem(STORAGE_KEY);
@@ -120,6 +137,7 @@ export function Plan() {
   const [drivers, setDrivers] = useState<DriverOption[] | null>(null);
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState<{ codeSent: boolean } | null>(null);
+  const [pinMode, setPinMode] = useState<PinKind | null>(null);
 
   const patch = useCallback((next: Partial<WizardState>) => setS((prev) => ({ ...prev, ...next })), []);
 
@@ -213,6 +231,32 @@ export function Plan() {
 
   const freeDrivers = (drivers ?? []).filter((d) => d.active && !d.current_trip);
 
+  /** Step 1: clicking the map in a pin mode places that point, then moves on
+   *  to the other point if it is still missing. */
+  const onMapClick = useCallback((p: LatLngPoint) => {
+    if (!pinMode) return;
+    const place = pinPlace(p);
+    if (pinMode === "origin") {
+      patch({ origin: place, routes: [] });
+      setPinMode(s.destination ? null : "destination");
+    } else {
+      patch({ destination: place, routes: [] });
+      setPinMode(s.origin ? null : "origin");
+    }
+  }, [pinMode, patch, s.origin, s.destination]);
+
+  /** Dragging a pin re-sets that point and clears fetched routes. On the
+   *  route steps it re-previews straight away. */
+  const onMarkerDrag = useCallback((kind: PinKind, p: LatLngPoint) => {
+    const place = pinPlace(p);
+    const origin = kind === "origin" ? place : s.origin;
+    const destination = kind === "destination" ? place : s.destination;
+    patch({ [kind]: place, routes: [] });
+    if ((s.step === 2 || s.step === 3) && origin && destination) {
+      void fetchRoutes(origin, destination, s.step === 3 ? s.stops : []);
+    }
+  }, [patch, fetchRoutes, s.origin, s.destination, s.step, s.stops]);
+
   async function goToStep2() {
     if (!s.origin || !s.destination) return;
     patch({ step: 2 });
@@ -238,11 +282,11 @@ export function Plan() {
           driver_id: s.driverId,
           route: {
             origin_name: s.origin.name,
-            origin_place_id: s.origin.place_id,
+            origin_place_id: s.origin.place_id || null,
             origin_lat: s.origin.lat,
             origin_lng: s.origin.lng,
             dest_name: s.destination.name,
-            dest_place_id: s.destination.place_id,
+            dest_place_id: s.destination.place_id || null,
             dest_lat: s.destination.lat,
             dest_lng: s.destination.lng,
             encoded_polyline: route.encoded_polyline,
@@ -252,7 +296,7 @@ export function Plan() {
           },
           stops: s.stops.map((st) => ({
             name: st.name,
-            place_id: st.place_id,
+            place_id: st.place_id || null,
             lat: st.lat,
             lng: st.lng,
             stop_type: st.stop_type,
@@ -341,21 +385,51 @@ export function Plan() {
             </div>
           </Card>
 
-          {/* Before there is a route there is nothing truthful to draw, so the
-              illustration stands in rather than an empty grey map. */}
-          <Card className="hidden flex-col items-center gap-4 py-10 lg:flex">
-            <RouteGraphic className="w-full max-w-md" />
-            <div className="max-w-sm text-center">
-              <p className="font-medium">{strings.plan.emptyRouteTitle}</p>
-              <p className="mt-1 text-sm text-muted-text">{strings.plan.emptyRouteBody}</p>
+          {/* The map doubles as a picker: toggle a mode, click to drop a pin,
+              drag a pin to adjust it. */}
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {([
+                ["origin", strings.plan.pinSetStart],
+                ["destination", strings.plan.pinSetEnd],
+              ] as const).map(([kind, label]) => (
+                <Button
+                  key={kind}
+                  variant={pinMode === kind ? "primary" : "secondary"}
+                  aria-pressed={pinMode === kind}
+                  onClick={() => setPinMode(pinMode === kind ? null : kind)}
+                >
+                  <IconPin className="h-4 w-4" />
+                  {label}
+                </Button>
+              ))}
             </div>
-          </Card>
+            <p className="text-sm text-muted-text">
+              {pinMode === "origin"
+                ? strings.plan.pinHintStart
+                : pinMode === "destination"
+                ? strings.plan.pinHintEnd
+                : strings.plan.pinHintIdle}
+            </p>
+            <RouteMap
+              polylines={NO_LINES}
+              markers={markers}
+              onMapClick={pinMode ? onMapClick : undefined}
+              onMarkerDrag={onMarkerDrag}
+              className="min-h-64 lg:min-h-[28rem]"
+            />
+          </div>
         </div>
       )}
 
       {(s.step === 2 || s.step === 3) && (
         <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
-          <RouteMap polylines={polylines} markers={markers} className="min-h-64 lg:min-h-[28rem]" />
+          <RouteMap
+            polylines={polylines}
+            markers={markers}
+            onMarkerDrag={onMarkerDrag}
+            className="min-h-64 lg:min-h-[28rem]"
+          />
 
           <div className="flex flex-col gap-4">
             {routesLoading && <LoadingState label={strings.common.loading} />}

@@ -35,7 +35,12 @@ class RunRepositoryImpl(
     private val baseUrl: String,
     private val publishableKey: String,
     private val store: TokenStore,
-    private val client: OkHttpClient = OkHttpClient(),
+    // Generous timeouts: the complete call carries a photo over a weak signal.
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+        .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+        .build(),
 ) : RunRepository {
 
     private val json = Json {
@@ -82,6 +87,29 @@ class RunRepositoryImpl(
     }
 
     override suspend fun hasSession(): Boolean = store.token != null
+
+    override suspend fun startRun(): String = withContext(Dispatchers.IO) {
+        val body = json.encodeToString(StartRequest.serializer(), StartRequest())
+        val parsed = json.decodeFromString(StartResponse.serializer(), post(body, withSession = true))
+        updateCachedStatus(parsed.status)
+        parsed.status
+    }
+
+    override suspend fun completeRun(jpeg: ByteArray): String = withContext(Dispatchers.IO) {
+        val b64 = java.util.Base64.getEncoder().encodeToString(jpeg)
+        val body = json.encodeToString(CompleteRequest.serializer(), CompleteRequest(photoBase64 = b64))
+        val parsed = json.decodeFromString(CompleteResponse.serializer(), post(body, withSession = true))
+        updateCachedStatus(parsed.status)
+        parsed.completedAt
+    }
+
+    private fun updateCachedStatus(status: String) {
+        val raw = store.cachedRunJson ?: return
+        runCatching {
+            val dto = json.decodeFromString(RunDto.serializer(), raw)
+            store.cachedRunJson = json.encodeToString(RunDto.serializer(), dto.copy(status = status))
+        }
+    }
 
     override suspend fun endSession() {
         store.clear()
