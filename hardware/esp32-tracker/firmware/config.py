@@ -15,7 +15,7 @@ SAMPLE_SECONDS = 5        # store one fix every 5 s
 SEND_SECONDS = 5          # send every 5 s, so each new position goes out right away
 MAX_BACKOFF_SECONDS = 120 # longest wait between retries after failures
 CHECKIN_SECONDS = 30      # empty-batch check-in while there are no positions
-SEGMENT_MAX_FIXES = 60    # fixes per stored batch / POST (5 minutes, ~7 KB JSON)
+SEGMENT_MAX_FIXES = 15    # fixes per stored batch / POST (small = fewer resets on mobile hotspots)
 MIN_FREE_BYTES = 64 * 1024
 
 GPS_UART = 2

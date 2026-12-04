@@ -52,14 +52,18 @@ async def _request(method, url, parts, headers):
             method, path, host)
         for k, v in (headers or {}).items():
             head += "%s: %s\r\n" % (k, v)
+        # `parts` is a list of pieces, or a streaming body with .length and
+        # .chunks() (read from flash while sending, so the batch never has
+        # to sit in RAM during the TLS session).
+        streaming = parts is not None and hasattr(parts, "chunks")
         if parts is not None:
-            length = sum(len(p) for p in parts)
+            length = parts.length if streaming else sum(len(p) for p in parts)
             head += "Content-Type: application/json\r\nContent-Length: %d\r\n" % length
         w.write((head + "\r\n").encode())
         await w.drain()
         if parts is not None:
             pending = 0
-            for p in parts:
+            for p in (parts.chunks() if streaming else parts):
                 w.write(p.encode() if isinstance(p, str) else p)
                 pending += len(p)
                 if pending >= 1024:

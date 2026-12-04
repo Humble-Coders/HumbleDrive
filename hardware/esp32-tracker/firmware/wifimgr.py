@@ -149,16 +149,22 @@ class WifiManager:
         for n in cands:
             self.state = "connecting to " + n["ssid"]
             print("wifi:", self.state)
+            self.sta.disconnect()
+            await asyncio.sleep_ms(300)
             self.sta.connect(n["ssid"], n.get("password", ""))
-            for _ in range(30):
+            for i in range(40):
                 if self.sta.isconnected():
                     self.ssid = n["ssid"]
                     self.state = "connected to " + n["ssid"]
                     print("wifi:", self.state, self.sta.ifconfig()[0])
                     self.set_txpower()  # some IDF versions reset it on connect
                     return True
-                if self.sta.status() in (network.STAT_WRONG_PASSWORD, network.STAT_NO_AP_FOUND,
-                                         network.STAT_CONNECT_FAIL, network.STAT_HANDSHAKE_TIMEOUT):
+                # Right after connect() the status still shows the PREVIOUS
+                # attempt's result (often NO_AP_FOUND) for a moment. Only
+                # trust a failure status after a few seconds, or a single
+                # stale code would cancel every later attempt.
+                if i >= 8 and self.sta.status() in (network.STAT_WRONG_PASSWORD, network.STAT_NO_AP_FOUND,
+                                                    network.STAT_CONNECT_FAIL, network.STAT_HANDSHAKE_TIMEOUT):
                     break
                 await asyncio.sleep_ms(500)
             if self.sta.status() == network.STAT_WRONG_PASSWORD:

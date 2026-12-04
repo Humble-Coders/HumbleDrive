@@ -68,6 +68,7 @@ class App:
         self.last_ok_ms = None    # last 2xx from the server (batch or check-in)
         self.last_err_ms = None   # last failed exchange (network, 5xx, 4xx)
         self.sent_flash = False   # LED flashes once per accepted batch
+        self.enomem_run = 0       # consecutive TLS out-of-memory failures
 
     # ----- status -----
 
@@ -153,14 +154,13 @@ class App:
                 self.upload_state = "no device token yet (storing only)"
                 continue
             endpoint = read_file("dev_endpoint.txt") or (config.SUPABASE_URL + config.TRACK_PATH)
-            name, lines = self.store.oldest_lines()
+            name, count, body = self.store.oldest_body()
             if name is None:
                 # No positions yet (e.g. no GPS fix): send an empty batch now and
                 # then so the dashboard shows "Connected, waiting for GPS".
                 if time.ticks_diff(time.ticks_ms(), self.last_checkin) >= config.CHECKIN_SECONDS * 1000:
                     await self.check_in(endpoint, token)
                 continue
-            count = len(lines)
             if not count:
                 self.store.remove(name)
                 continue
@@ -168,14 +168,11 @@ class App:
             if endpoint.startswith("https") and not self.clock_ok:
                 self.upload_state = "waiting for the correct time (needed for HTTPS)"
                 continue
-            # body = {"fixes":[line,line,...]} sent as small parts
-            parts = ['{"fixes":[']
-            for i, line in enumerate(lines):
-                parts.append(("," + line) if i else line)
-            parts.append("]}")
-            lines = None
+            # The body streams from flash while sending, so the TLS handshake
+            # happens with the batch still on flash, not in RAM.
+            gc.collect()
             try:
-                status, payload = await uplink.request("POST", endpoint, parts,
+                status, payload = await uplink.request("POST", endpoint, body,
                                                        {"Authorization": "Bearer " + token})
             except Exception as e:
                 self.failures += 1
@@ -184,11 +181,13 @@ class App:
                 self.upload_state = "network error (%s %s), retry in %d s" % (
                     type(e).__name__, e, delay)
                 print("upload:", self.upload_state)
+                self.note_enomem(e)
                 continue
-            parts = None
+            body = None
             if 200 <= status < 300:
                 self.store.remove(name)
                 self.failures = 0
+                self.enomem_run = 0
                 self.sent += count
                 self.last_checkin = self.last_ok_ms = time.ticks_ms()
                 self.sent_flash = True
@@ -210,6 +209,20 @@ class App:
                 delay = min(config.SEND_SECONDS * 2 ** self.failures, config.MAX_BACKOFF_SECONDS)
                 self.upload_state = "server error HTTP %d, retry in %d s" % (status, delay)
             print("upload:", self.upload_state, payload[:200] if status >= 300 else "")
+
+    def note_enomem(self, e):
+        """Last-resort watchdog: if TLS keeps failing for lack of RAM, restart.
+        Queued fixes are on flash and the GPS module stays powered (keeps its
+        fix), so a restart costs ~10 s and gives TLS a fresh heap."""
+        if "ENOMEM" in str(e) or getattr(e, "errno", None) == 12:
+            self.enomem_run += 1
+            if self.enomem_run >= 3:
+                print("upload: repeated ENOMEM, restarting to free memory")
+                time.sleep_ms(200)
+                import machine
+                machine.reset()
+        else:
+            self.enomem_run = 0
 
     async def check_in(self, endpoint, token):
         await self.ensure_clock()
