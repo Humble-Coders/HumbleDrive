@@ -7,6 +7,10 @@ class Settings(BaseSettings):
     APP_NAME: str = "Humble Drive AI Assistant"
     APP_ENV: str = "development"
 
+    # Comma-separated browser origins allowed to call this API.
+    # Defaults cover Vite's dev server on its usual ports.
+    CORS_ALLOWED_ORIGINS: str = "http://localhost:5173,http://localhost:5174"
+
     # Claude configuration
     ANTHROPIC_API_KEY: str = ""
     ANTHROPIC_MODEL: str = "claude-sonnet-5-5"

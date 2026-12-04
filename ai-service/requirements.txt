@@ -4,4 +4,14 @@ pydantic-settings
 PyJWT[crypto]
 httpx
 langgraph
+langchain>=1.0
+langchain-core
 langchain-anthropic
+# SOP search: Pinecone vector store with local BGE-M3 embeddings
+langchain-pinecone
+langchain-huggingface
+sentence-transformers
+# Historical analytics: SQL Server through SQLAlchemy. pyodbc also needs
+# Microsoft's "ODBC Driver 18 for SQL Server" installed on the machine.
+sqlalchemy
+pyodbc

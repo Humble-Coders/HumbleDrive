@@ -16,6 +16,7 @@ build/
 captures/
 .externalNativeBuild/
 .cxx/
+.kotlin/
 *.apk
 *.aab
 *.keystore
@@ -28,6 +29,7 @@ supabase/.branches/
 # IDE / OS
 .idea/
 .vscode/
+*.code-workspace
 .DS_Store
 
 # Python

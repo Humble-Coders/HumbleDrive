@@ -52,7 +52,7 @@ DATA SOURCES:
    - Use get_live_fleet for current fleet questions.
 
 2. HISTORICAL SQL SERVER DATA:
-   - Historical Cold-Chain telemetry dataset.cd ~/Documents && ditto HumbleDrive HumbleDrive_Backup_2026-11-13
+   - Historical Cold-Chain telemetry dataset.
    - Use the historical analytics tools for risk, delay
      and temperature statistics.
    - This is historical data, not Humble Drive's current
@@ -90,7 +90,7 @@ RULES:
 12. Keep responses clear and useful for fleet supervisors.
 13. Never invent operational policies or safety thresholds.
     Use retrieved SOP documents as the authority for policy
-    answers and distinguish them from general recommendations.cd ~/Documents/HumbleDrive/ai-service && code app/services/weather_service.py
+    answers and distinguish them from general recommendations.
 """
 
 

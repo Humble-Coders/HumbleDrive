@@ -1,8 +1,15 @@
 
 import { supabase } from "./supabase";
 
-const AI_API_URL =
-  import.meta.env.VITE_AI_API_URL || "http://127.0.0.1:8000";
+// The AI service is not deployed anywhere yet. Locally it defaults to the
+// uvicorn dev server; in a production build it stays off until
+// VITE_AI_API_URL points at a real deployment.
+const AI_API_URL: string =
+  import.meta.env.VITE_AI_API_URL ||
+  (import.meta.env.DEV ? "http://127.0.0.1:8000" : "");
+
+/** False when no AI service is configured, so the shell hides the assistant. */
+export const aiAssistantEnabled = AI_API_URL !== "";
 
 export async function callAiApi<T>(
   endpoint: string,
